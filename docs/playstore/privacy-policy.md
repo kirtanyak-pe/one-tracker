@@ -37,4 +37,4 @@ The app is not directed at children under 13.
 
 ## Contact
 
-Questions: (your support email)
+Questions: zero.one.two.info@gmail.com

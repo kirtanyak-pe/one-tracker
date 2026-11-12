@@ -12,7 +12,7 @@ phone, with **no internet permission**: nothing is collected, uploaded or shared
 - [x] `android:allowBackup="false"`: Android's cloud backup can't copy the data
       off the phone. The app's own backup file (user-chosen location) stays.
 - [x] No `INTERNET` permission (checked in the merged manifest of the AAB).
-- [x] Target SDK 36. Version 1.5.0 (2100).
+- [x] Target SDK 36. Version 1.5.1 (2101).
 - [x] Splitwise stays: it only opens the Splitwise app with an intent the user
       taps, no API, no account, no data sent by us. Listing says "not affiliated".
 
@@ -21,12 +21,14 @@ phone, with **no internet permission**: nothing is collected, uploaded or shared
 1. **Developer account** (one-time $25). Personal accounts made after
    13 Nov 2023 need a **closed test with 12+ testers opted in for 14 days in a
    row** before Production is unlocked.
-2. **Package name** — permanent after the first upload. Currently
-   `com.autosplit.auto_split`. Change it *before* uploading if you want e.g.
-   `app.onetracker`.
+2. **Package name** `zero.one.two.tracker` (ecosystem `zero.one.two` + product
+   name, no "one"). Build with `tool/build_play.sh`; it's permanent after the
+   first upload. Sideloaded APKs stay `com.autosplit.auto_split`.
 3. **Play App Signing**: upload `OneTracker-1.5.0.aab`; the official key becomes
    the upload key. Keep `~/.config/one-tracker/` backed up.
-4. **Privacy policy URL** — host `privacy-policy.md` (GitHub Pages is fine).
+4. **Privacy policy URL** — https://kirtanya.github.io/zero-one-two/tracker/privacy/
+   (repo kirtanya/zero-one-two, folder `tracker/privacy/index.html`, from `privacy-policy.md`).
+   Contact: zero.one.two.info@gmail.com
 5. **App content** forms:
    - Data safety → `data-safety.md`
    - Sensitive permissions (SMS) → `sms-declaration.md` + demo video

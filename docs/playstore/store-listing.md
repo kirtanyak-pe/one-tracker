@@ -27,4 +27,4 @@ One Tracker is not affiliated with, endorsed by or sponsored by Splitwise, Inc.
 or any bank.
 
 **Category:** Finance · **Tags:** budget, expense tracker
-**Contact email:** (your support email) · **Privacy policy:** (hosted URL of privacy-policy.md)
+**Contact email:** zero.one.two.info@gmail.com · **Privacy policy:** https://kirtanya.github.io/zero-one-two/tracker/privacy/

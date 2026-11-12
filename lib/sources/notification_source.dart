@@ -15,29 +15,30 @@ class NotificationSource {
   final void Function(RawMessage message) onMessage;
   StreamSubscription<ServiceNotificationEvent>? _subscription;
 
-  static const _ownPackage = 'com.autosplit.auto_split';
+  /// This app's own ids: the sideloaded one and the Play one.
+  static const _ownPackages = {'com.autosplit.auto_split', 'zero.one.two.tracker'};
 
   static bool get isSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  static Future<bool> hasPermission() async =>
-      isSupported && await NotificationListenerService.isPermissionGranted();
+  static Future<bool> hasPermission() async => isSupported && await NotificationListenerService.isPermissionGranted();
 
   /// Opens Android's "Notification access" settings page.
-  static Future<bool> requestPermission() async =>
-      isSupported && await NotificationListenerService.requestPermission();
+  static Future<bool> requestPermission() async => isSupported && await NotificationListenerService.requestPermission();
 
   void start() {
     if (!isSupported || _subscription != null) return;
     _subscription = NotificationListenerService.notificationsStream.listen((event) {
-      if (event.hasRemoved || event.packageName == _ownPackage) return;
+      if (event.hasRemoved || _ownPackages.contains(event.packageName)) return;
       final now = DateTime.now();
-      onMessage(RawMessage(
-        source: Source.notification,
-        sourceId: '${event.packageName}:${event.id}:${now.millisecondsSinceEpoch ~/ 60000}',
-        sender: event.packageName,
-        body: '${event.title}\n${event.content}',
-        at: now,
-      ));
+      onMessage(
+        RawMessage(
+          source: Source.notification,
+          sourceId: '${event.packageName}:${event.id}:${now.millisecondsSinceEpoch ~/ 60000}',
+          sender: event.packageName,
+          body: '${event.title}\n${event.content}',
+          at: now,
+        ),
+      );
     });
   }
 
