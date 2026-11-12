@@ -37,7 +37,10 @@ import 'ui/perf.dart';
 /// App-wide state. Stores facts + user choices; [ledger] and [month] are
 /// re-derived from them after every change.
 class AppController extends ChangeNotifier {
-  AppController(this._store);
+  AppController(this._store, {this.samples = sampleMessages});
+
+  /// The demo messages (web preview, Settings › Sample data). Store screenshots pass brand-free ones.
+  final List<RawMessage> Function(DateTime now) samples;
 
   final AppStore _store;
   late final _notifications = NotificationSource(_onNotification);
@@ -345,7 +348,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> loadSamples() async {
-    _txns = ingest(_txns, sampleMessages(DateTime.now())).txns;
+    _txns = ingest(_txns, samples(DateTime.now())).txns;
     await _save();
   }
 

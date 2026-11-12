@@ -125,36 +125,48 @@ class _SheetState extends State<_Sheet> {
                 maxHeight: mq.size.height - mq.padding.top - OSpace.xxl,
                 maxWidth: 640,
               ),
-              child: OFinishBox(
-                color: c.surface,
-                depth: ODepth.surface,
-                shape: const RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(ORadius.xl),
+              // Solid backing: a see-through finish (glass) must not show
+              // the page through a sheet.
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: c.surface.withValues(alpha: 1),
+                  shape: const RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(ORadius.xl),
+                    ),
                   ),
                 ),
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(height: OSpace.sm),
-                      Container(
-                        width: 36,
-                        height: 4,
-                        decoration: ShapeDecoration(
-                          color: c.lineStrong,
-                          shape: const StadiumBorder(),
+                child: OFinishBox(
+                  color: c.surface,
+                  depth: ODepth.surface,
+                  shape: const RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(ORadius.xl),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(height: OSpace.sm),
+                        Container(
+                          width: 36,
+                          height: 4,
+                          decoration: ShapeDecoration(
+                            color: c.lineStrong,
+                            shape: const StadiumBorder(),
+                          ),
                         ),
-                      ),
-                      Flexible(
-                        child: MediaQuery.removeViewInsets(
-                          context: context,
-                          removeBottom: true,
-                          child: SafeArea(top: false, child: widget.child),
+                        Flexible(
+                          child: MediaQuery.removeViewInsets(
+                            context: context,
+                            removeBottom: true,
+                            child: SafeArea(top: false, child: widget.child),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -312,6 +324,9 @@ class ODialog extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 400),
             child: DecoratedBox(
               decoration: ShapeDecoration(
+                color: c.surface.withValues(
+                  alpha: 1,
+                ), // solid under a glass finish
                 shape: ORadius.smooth(ORadius.xl),
                 shadows: OShadow.floating(context.onyx.brightness),
               ),
