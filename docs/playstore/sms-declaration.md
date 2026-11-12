@@ -21,9 +21,10 @@
 **Is it the default SMS handler?** No — exception: SMS-based money management.
 
 **Demo video (record on a test phone, ~60 s, no real SMS on screen):**
-1. Fresh install → Home shows "Read your bank SMS" card.
-2. Tap → the disclosure dialog → Continue → Android SMS prompt → Allow.
-3. Spending appears on Home and in Activity (use test bank SMS sent to the
-   test phone, or the sample data).
+1. Fresh install → the welcome sheet: "Everything stays on your phone" → Continue.
+2. "Choose what it reads" → Allow SMS → the disclosure dialog → Continue →
+   Android SMS prompt → Allow.
+3. Spending appears on Home and in Activity (send a few test bank SMS to the
+   test phone first; never film real messages).
 4. Settings › Sources shows Bank SMS allowed.
 Upload unlisted to YouTube or Drive and paste the link.

@@ -14,6 +14,8 @@ val keyProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+val playBuild = System.getenv("PLAY_BUILD") == "true"
+
 android {
     namespace = "com.autosplit.auto_split"
     compileSdk = 37
@@ -29,7 +31,7 @@ android {
     defaultConfig {
         // Google Play build (PLAY_BUILD=true, tool/build_play.sh): our Play apps are zero.one.two.<product>.
         // Sideloaded APKs keep com.autosplit.auto_split so existing installs still update.
-        applicationId = if (System.getenv("PLAY_BUILD") == "true") "zero.one.two.tracker" else "com.autosplit.auto_split"
+        applicationId = if (playBuild) "zero.one.two.tracker" else "com.autosplit.auto_split"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -67,8 +69,12 @@ android {
         }
     }
 
+    // Play build drops the adb-only test hook (src/play/AndroidManifest.xml).
+    if (playBuild) sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+
     buildTypes {
         release {
+            if (playBuild && keyProps.isEmpty()) throw GradleException("PLAY_BUILD needs the upload key (android/key.properties)")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true

@@ -1,6 +1,6 @@
 # One Tracker — Privacy Policy
 
-_Last updated: 9 November 2026_
+_Last updated: 12 November 2026_
 
 One Tracker is an expense tracker that works entirely on your phone. It has no
 internet access, no accounts and no analytics.
@@ -14,6 +14,13 @@ internet access, no accounts and no analytics.
   skipped and not stored.
 - **Contacts** (optional, with your permission): names, numbers and photos, to
   show a photo next to payments to people you know.
+- **Installed payment and shopping apps**: the app checks on the phone whether
+  a short list of known apps is installed, to show their logo on payments. The
+  list is never stored or sent anywhere.
+
+The app can also show its own notifications (for example, a new payment) and
+use your fingerprint or face to unlock, through Android; it never sees your
+biometric data.
 
 ## Where it goes
 

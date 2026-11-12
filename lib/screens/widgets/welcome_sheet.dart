@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:onyx/onyx.dart';
 
 import '../../app_controller.dart';
+import '../../ui/access_disclosure.dart';
 import '../../ui/motion.dart';
 
 /// First run, in two steps: everything stays on this phone, then the access
@@ -120,8 +121,9 @@ class _AccessStep extends StatelessWidget {
     Widget row(IconData icon, String title, String body, {required bool granted, Widget? trailing}) =>
         ORow(leading: Icon(icon), title: Text(title), subtitle: Text(body), trailing: granted ? done() : trailing);
 
-    Widget allow(Future<void> Function() onAllow) =>
-        OButton.secondary(label: 'Allow', size: OButtonSize.sm, onPressed: onAllow);
+    // Every Allow shows the full disclosure first (Google Play), then Android's prompt.
+    Widget allow(Access access) =>
+        OButton.secondary(label: 'Allow', size: OButtonSize.sm, onPressed: () => askAccess(context, access));
 
     return OSheetBody(
       title: 'Choose what it reads',
@@ -134,7 +136,7 @@ class _AccessStep extends StatelessWidget {
             label: app.smsBlocked ? 'Turn on SMS in Settings' : 'Allow SMS',
             size: OButtonSize.lg,
             expand: true,
-            onPressed: app.requestSms,
+            onPressed: () => askAccess(context, Access.sms),
           ),
           OButton.ghost(label: 'Not now', size: OButtonSize.lg, expand: true, onPressed: () => Navigator.pop(context)),
         ],
@@ -153,14 +155,14 @@ class _AccessStep extends StatelessWidget {
             'Payment notifications',
             'Optional. Catches UPI payments that send no SMS',
             granted: app.notificationsGranted,
-            trailing: allow(app.requestNotifications),
+            trailing: allow(Access.notifications),
           ),
           row(
             LucideIcons.contactRound,
             'Contact photos',
             'Optional. Faces on payments to people you know',
             granted: app.contactsGranted,
-            trailing: allow(app.requestContacts),
+            trailing: allow(Access.contacts),
           ),
         ],
       ),

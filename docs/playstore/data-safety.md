@@ -15,3 +15,16 @@ names/numbers/photos, amounts and merchants derived from them.
 
 Backup: Android cloud backup is off (`allowBackup="false"`). The in-app backup
 writes a file to a location the user picks; the app itself never uploads it.
+
+Permissions in the Play build (merged manifest): READ_SMS, RECEIVE_SMS,
+READ_CONTACTS, POST_NOTIFICATIONS, USE_BIOMETRIC, VIBRATE, plus the
+notification listener service (BIND_NOTIFICATION_LISTENER_SERVICE). No INTERNET.
+`<queries>` lists payment/shopping apps only to show their logos; checked on the
+device, never stored or sent.
+
+Splitwise hand-off: tapping Split opens the Splitwise app with the amount and
+description the user confirms. That is the user sending it to another app, not
+the app collecting it.
+
+Notification access (if Play asks): used only to read payment notifications
+from UPI and bank apps; everything else is skipped and nothing is stored or sent.
