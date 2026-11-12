@@ -2,113 +2,165 @@ import 'package:flutter/widgets.dart';
 import 'package:onyx/onyx.dart';
 
 import '../../app_controller.dart';
+import '../../ui/motion.dart';
 
-/// First run: what stays on the phone, and the access the app can use.
-/// The rows say what each access reads, so Allow goes straight to Android.
+/// First run, in two steps: everything stays on this phone, then the access
+/// it can use. Only SMS is needed; the rest makes detection better. Each row
+/// says what it reads, so Allow goes straight to Android.
 Future<void> showWelcomeSheet(BuildContext context) async {
   final app = AppScope.of(context);
   await showOSheet<void>(context, builder: (_) => const _WelcomeSheet());
   await app.markWelcomed();
 }
 
-class _WelcomeSheet extends StatelessWidget {
+class _WelcomeSheet extends StatefulWidget {
   const _WelcomeSheet();
+
+  @override
+  State<_WelcomeSheet> createState() => _WelcomeSheetState();
+}
+
+class _WelcomeSheetState extends State<_WelcomeSheet> {
+  bool _access = false;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+    duration: Motion.of(context, Motion.medium),
+    curve: Motion.enter,
+    alignment: Alignment.topCenter,
+    child: AnimatedSwitcher(
+      duration: Motion.of(context, Motion.medium),
+      switchInCurve: Motion.enter,
+      switchOutCurve: Motion.enter,
+      transitionBuilder: (child, a) => FadeTransition(
+        opacity: a,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(a),
+          child: child,
+        ),
+      ),
+      child: _access
+          ? const _AccessStep(key: ValueKey('access'))
+          : _PrivacyStep(key: const ValueKey('privacy'), onContinue: () => setState(() => _access = true)),
+    ),
+  );
+}
+
+/// Step 1: one promise, one picture, one button.
+class _PrivacyStep extends StatelessWidget {
+  const _PrivacyStep({super.key, required this.onContinue});
+
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.colors;
+    final text = context.type;
+
+    Widget fact(IconData icon, String label) => Expanded(
+      child: Column(
+        children: [
+          Icon(icon, size: 22, color: t.ink),
+          const SizedBox(height: OSpace.sm),
+          Text(label, textAlign: TextAlign.center, style: text.smallStrong),
+        ],
+      ),
+    );
+
+    return OSheetBody(
+      scroll: false,
+      actions: [OButton(label: 'Continue', size: OButtonSize.lg, expand: true, onPressed: onContinue)],
+      child: Column(
+        children: [
+          const SizedBox(height: OSpace.lg),
+          Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(color: t.accentSoft, shape: BoxShape.circle),
+            child: Icon(LucideIcons.shieldCheck, size: 48, color: t.accent),
+          ),
+          const SizedBox(height: OSpace.xl),
+          Text('Everything stays on your phone', textAlign: TextAlign.center, style: text.title2),
+          const SizedBox(height: OSpace.sm),
+          Text(
+            'Your payments are read and kept right here. Nothing is ever uploaded.',
+            textAlign: TextAlign.center,
+            style: text.body.copyWith(color: t.inkSoft),
+          ),
+          const SizedBox(height: OSpace.xxl),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              fact(LucideIcons.wifiOff, 'No internet'),
+              fact(LucideIcons.userX, 'No sign-up'),
+              fact(LucideIcons.receiptText, 'Only payments'),
+            ],
+          ),
+          const SizedBox(height: OSpace.md),
+        ],
+      ),
+    );
+  }
+}
+
+/// Step 2: what it can read. SMS is the one it needs.
+class _AccessStep extends StatelessWidget {
+  const _AccessStep({super.key});
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final t = context.colors;
-    final text = context.type;
 
-    Widget point(IconData icon, String title, String body) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: OSpace.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, size: 20, color: t.ink),
-          ),
-          const SizedBox(width: OSpace.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: text.bodyStrong),
-                const SizedBox(height: OSpace.xxs),
-                Text(body, style: text.small.copyWith(color: t.inkSoft)),
-              ],
-            ),
-          ),
-        ],
-      ),
+    Widget done() => Padding(
+      padding: const EdgeInsets.all(OSpace.sm),
+      child: Icon(LucideIcons.circleCheck, color: t.positive),
     );
 
-    Widget access(
-      IconData icon,
-      String title,
-      String body,
-      bool granted,
-      Future<void> Function() onAllow, {
-      String label = 'Allow',
-    }) => ORow(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(body),
-      trailing: granted
-          ? Padding(
-              padding: const EdgeInsets.all(OSpace.sm),
-              child: Icon(LucideIcons.circleCheck, color: t.positive),
-            )
-          : OButton(label: label, variant: OButtonVariant.secondary, size: OButtonSize.sm, onPressed: onAllow),
-    );
+    Widget row(IconData icon, String title, String body, {required bool granted, Widget? trailing}) =>
+        ORow(leading: Icon(icon), title: Text(title), subtitle: Text(body), trailing: granted ? done() : trailing);
+
+    Widget allow(Future<void> Function() onAllow) =>
+        OButton.secondary(label: 'Allow', size: OButtonSize.sm, onPressed: onAllow);
 
     return OSheetBody(
-      title: 'Your money stays on this phone',
-      subtitle: 'One Tracker builds your spending from the payment alerts you already get. No sign-up, no account.',
+      title: 'Choose what it reads',
+      subtitle: 'Only bank SMS is needed. The others help it catch and sort more payments.',
       actions: [
-        OButton(label: 'Continue', size: OButtonSize.lg, expand: true, onPressed: () => Navigator.pop(context)),
+        if (app.smsGranted)
+          OButton(label: 'Start tracking', size: OButtonSize.lg, expand: true, onPressed: () => Navigator.pop(context))
+        else ...[
+          OButton(
+            label: app.smsBlocked ? 'Turn on SMS in Settings' : 'Allow SMS',
+            size: OButtonSize.lg,
+            expand: true,
+            onPressed: app.requestSms,
+          ),
+          OButton.ghost(label: 'Not now', size: OButtonSize.lg, expand: true, onPressed: () => Navigator.pop(context)),
+        ],
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: OGroup(
         children: [
-          point(
-            LucideIcons.wifiOff,
-            'No internet access',
-            'The app can\'t go online, so nothing is uploaded, sold or shared.',
+          row(
+            LucideIcons.messageSquareText,
+            'Bank SMS',
+            'Bank, card and UPI alerts, the last 90 days and new ones',
+            granted: app.smsGranted,
+            trailing: const OBadge(label: 'Needed'),
           ),
-          point(
-            LucideIcons.shieldCheck,
-            'Only payment alerts',
-            'Other messages and notifications are skipped and never stored.',
+          row(
+            LucideIcons.bellRing,
+            'Payment notifications',
+            'Optional. Catches UPI payments that send no SMS',
+            granted: app.notificationsGranted,
+            trailing: allow(app.requestNotifications),
           ),
-          point(LucideIcons.slidersHorizontal, 'You stay in control', 'Turn any access off in Settings, any time.'),
-          OSectionHeader('What it can read', top: OSpace.xl),
-          OGroup(
-            children: [
-              access(
-                LucideIcons.messageSquareText,
-                'Bank SMS',
-                'Bank, card and UPI alerts from the last 90 days, and new ones as they arrive',
-                app.smsGranted,
-                app.requestSms,
-                label: app.smsBlocked ? 'Settings' : 'Allow',
-              ),
-              access(
-                LucideIcons.bellRing,
-                'Payment notifications',
-                'Payments from UPI and bank apps, the moment you pay',
-                app.notificationsGranted,
-                app.requestNotifications,
-              ),
-              access(
-                LucideIcons.contactRound,
-                'Contact photos',
-                'Optional. Faces on payments to people you know',
-                app.contactsGranted,
-                app.requestContacts,
-              ),
-            ],
+          row(
+            LucideIcons.contactRound,
+            'Contact photos',
+            'Optional. Faces on payments to people you know',
+            granted: app.contactsGranted,
+            trailing: allow(app.requestContacts),
           ),
         ],
       ),
