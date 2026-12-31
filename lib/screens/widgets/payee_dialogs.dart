@@ -31,7 +31,12 @@ class PayeeHeader extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Flexible(
-                    child: Text('$prefix ${e.payee}', textAlign: TextAlign.center, style: text.title3),
+                    child: Text(
+                      // "From A/c ••4821" already says it.
+                      RegExp(r'^(from|to) ', caseSensitive: false).hasMatch(e.payee) ? e.payee : '$prefix ${e.payee}',
+                      textAlign: TextAlign.center,
+                      style: text.title3,
+                    ),
                   ),
                   if (onRename != null) ...[
                     const SizedBox(width: OSpace.sm),

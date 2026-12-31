@@ -23,6 +23,8 @@ class MonthSummary {
 
   /// First day of the month.
   final DateTime month;
+
+  /// Expenses minus refunds.
   final int spentMinor;
   final int spendCount;
   final int incomeMinor;
@@ -48,11 +50,12 @@ MonthSummary summarize(Ledger ledger, DateTime month) {
   final totals = <Category, (int, int)>{};
   for (final e in items) {
     final amount = e.txn.amountMinor;
-    if (e.countsAsSpend) {
-      spent += amount;
-      count++;
-      final (sum, n) = totals[e.category] ?? (0, 0);
-      totals[e.category] = (sum + amount, n + 1);
+    if (e.countsAsSpend || e.isRefund) {
+      final n = e.countsAsSpend ? 1 : 0;
+      spent += e.spendMinor;
+      count += n;
+      final (sum, had) = totals[e.category] ?? (0, 0);
+      totals[e.category] = (sum + e.spendMinor, had + n);
     } else if (e.kind == TxnKind.income) {
       income += amount;
     } else if (e.kind.excluded && e.txn.direction == Direction.debit) {
@@ -63,12 +66,14 @@ MonthSummary summarize(Ledger ledger, DateTime month) {
 
   return MonthSummary(
     month: start,
-    spentMinor: spent,
+    // More refunded than spent (a return from last month) is still zero.
+    spentMinor: spent < 0 ? 0 : spent,
     spendCount: count,
     incomeMinor: income,
     excludedMinor: excluded,
     byCategory: [
-      for (final entry in totals.entries) CategoryTotal(entry.key, entry.value.$1, entry.value.$2),
+      for (final entry in totals.entries)
+        if (entry.value.$1 > 0) CategoryTotal(entry.key, entry.value.$1, entry.value.$2),
     ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor)),
     items: items,
   );

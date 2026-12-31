@@ -21,7 +21,8 @@ class RawMessage {
 /// Parses [messages] into transactions and merges them into [existing].
 /// The same payment often arrives twice (UPI app notification + bank SMS);
 /// those are merged into one, keeping the richer facts.
-({List<Txn> txns, int added, List<String> addedIds}) ingest(List<Txn> existing, Iterable<RawMessage> messages) {
+/// [changed] is false when no message was a payment or added to one.
+({List<Txn> txns, int added, List<String> addedIds, bool changed}) ingest(List<Txn> existing, Iterable<RawMessage> messages) {
   final txns = [...existing];
   final seen = {
     for (final t in txns)
@@ -42,6 +43,7 @@ class RawMessage {
     index(i);
   }
   final addedIds = <String>[];
+  var changed = false;
 
   for (final m in messages) {
     if (!seen.add('${m.source.name}:${m.sourceId}')) continue;
@@ -59,7 +61,7 @@ class RawMessage {
         (byAmount['${p.direction.name}:${p.amountMinor}'] ?? const <int>[]).where((i) {
           final t = txns[i];
           return t.at.difference(m.at).abs() <= const Duration(minutes: 5) &&
-              ((p.ref != null && p.ref == t.ref) || t.source != m.source);
+              ((p.ref != null && p.ref == t.ref) || (t.source != m.source && !_differentUpiRefs(p.ref, t.ref)));
         }).firstOrNull ??
         -1;
     if (twinIndex != -1) {
@@ -72,6 +74,7 @@ class RawMessage {
         ref: twin.ref ?? p.ref,
         kindHint: twin.kindHint ?? p.kindHint,
       );
+      changed = true;
       continue;
     }
 
@@ -95,8 +98,16 @@ class RawMessage {
     );
     index(txns.length - 1);
     addedIds.add(txns.last.id);
+    changed = true;
   }
-  return (txns: txns, added: addedIds.length, addedIds: addedIds);
+  return (txns: txns, added: addedIds.length, addedIds: addedIds, changed: changed);
+}
+
+/// Two UPI reference numbers (12 digits) that differ: two payments, even for
+/// the same amount within minutes.
+bool _differentUpiRefs(String? a, String? b) {
+  final rrn = RegExp(r'^\d{12}$');
+  return a != null && b != null && a != b && rrn.hasMatch(a) && rrn.hasMatch(b);
 }
 
 /// A stored notification payment that today's chat-app rule rejects.
@@ -109,18 +120,20 @@ bool isUserEdited(Txn t) =>
 
 /// Re-reads stored messages with the current parser, so parser fixes reach
 /// transactions saved before them. Your edits (category, kind, tags,
-/// reviewed) are kept; amount, direction and time never change.
+/// reviewed) are kept; amount and time never change. Money you received that
+/// was saved as a payment is turned round, unless you edited it.
 Txn reparse(Txn t) {
   if (isRejectedNotification(t) && !isUserEdited(t)) return t;
   final raw = t.raw;
   if (raw == null) return t;
   final p = parseMessage(raw);
-  if (p == null || p.amountMinor != t.amountMinor || p.direction != t.direction) return t;
+  if (p == null || p.amountMinor != t.amountMinor) return t;
+  if (p.direction != t.direction && isUserEdited(t)) return t;
   return Txn(
     id: t.id,
     source: t.source,
     sourceId: t.sourceId,
-    direction: t.direction,
+    direction: p.direction,
     amountMinor: t.amountMinor,
     at: t.at,
     // Merged notification twins may have filled these; keep them if the
@@ -142,8 +155,25 @@ Txn reparse(Txn t) {
 }
 
 /// [reparse] over a whole list, also dropping stored chat-app notifications
-/// that were wrongly counted as payments (unless the user edited them).
-List<Txn> reparseAll(List<Txn> txns) => [
-  for (final t in txns)
-    if (!isRejectedNotification(t) || isUserEdited(t)) reparse(t),
-];
+/// that were wrongly counted as payments (unless the user edited them), and a
+/// turned-round payment whose bank SMS was already saved as money in.
+List<Txn> reparseAll(List<Txn> txns) {
+  final kept = [
+    for (final t in txns)
+      if (!isRejectedNotification(t) || isUserEdited(t)) (before: t, now: reparse(t)),
+  ];
+  bool isRepeat(({Txn before, Txn now}) x) =>
+      x.before.direction != x.now.direction &&
+      kept.any(
+        (o) =>
+            o.before.direction == o.now.direction &&
+            o.now.direction == x.now.direction &&
+            o.now.source != x.now.source &&
+            o.now.amountMinor == x.now.amountMinor &&
+            o.now.at.difference(x.now.at).abs() <= const Duration(minutes: 5),
+      );
+  return [
+    for (final x in kept)
+      if (!isRepeat(x)) x.now,
+  ];
+}

@@ -36,7 +36,8 @@ class AppStore {
   static const _parserVersion = 'parser_version';
   static const _contactsAsked = 'contacts_asked_v1';
   static const _welcomed = 'welcomed_v1';
-  static const _notificationsSkipped = 'notifications_skipped_v1';
+  static const _notificationsSkipped = 'notifications_skipped_v2'; // v2: shown again once, for the ₹500 SMS rule
+  static const _expenseAlerts = 'expense_alerts_v1';
   static const _smsBlocked = 'sms_blocked_v1';
 
   // A year of SMS is a few MB of JSON: decode/encode off the UI thread.
@@ -68,6 +69,10 @@ class AppStore {
 
   Future<bool> readNotificationsSkipped() async => (await _prefs.getBool(_notificationsSkipped)) ?? false;
   Future<void> writeNotificationsSkipped() => _prefs.setBool(_notificationsSkipped, true);
+
+  /// A notification for every new expense (on unless switched off).
+  Future<bool> readExpenseAlerts() async => (await _prefs.getBool(_expenseAlerts)) ?? true;
+  Future<void> writeExpenseAlerts(bool on) => _prefs.setBool(_expenseAlerts, on);
 
   Future<bool> readSmsBlocked() async => (await _prefs.getBool(_smsBlocked)) ?? false;
   Future<void> writeSmsBlocked(bool blocked) => _prefs.setBool(_smsBlocked, blocked);
@@ -245,7 +250,7 @@ class AppStore {
         _autoRules,
         _budgets,
         _sentAlerts, //
-        _splitRecords, _splitSkipped, _splitSettings, _appearance,
+        _splitRecords, _splitSkipped, _splitSettings, _appearance, _expenseAlerts,
       },
     );
   }

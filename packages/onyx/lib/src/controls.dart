@@ -260,13 +260,14 @@ class OSegmented<T> extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (iconOf?.call(v) case final ic?) ...[
-                                Icon(ic, size: 15, color: v == selected ? c.ink : c.inkSoft),
+                                Icon(ic, size: 15, color: c.ink),
                                 const SizedBox(width: 6),
                               ],
                               Flexible(
                                 child: AnimatedDefaultTextStyle(
                                   duration: OMotion.fast,
-                                  style: context.type.smallStrong.tint(v == selected ? c.ink : c.inkSoft),
+                                  // Every option reads in primary ink; the raised pill marks the selected one.
+                                  style: context.type.smallStrong.tint(c.ink),
                                   child: Text(labelOf(v), maxLines: 1, overflow: TextOverflow.ellipsis),
                                 ),
                               ),

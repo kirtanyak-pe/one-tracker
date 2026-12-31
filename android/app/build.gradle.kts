@@ -16,6 +16,9 @@ val keyProps = Properties().apply {
 
 val playBuild = System.getenv("PLAY_BUILD") == "true"
 
+// The APK on GitHub releases (tool/build_public.sh): normal name and icon, no DEV badge.
+val publicBuild = System.getenv("PUBLIC_BUILD") == "true"
+
 android {
     namespace = "com.autosplit.auto_split"
     compileSdk = 37
@@ -42,6 +45,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Dev builds say "(Dev)" so they're easy to tell from the Play install.
+        manifestPlaceholders["appLabel"] = if (playBuild || publicBuild) "One Tracker" else "One Tracker (Dev)"
     }
 
     // The APK is sideloaded, not served from Play, so nothing compresses it
@@ -71,6 +76,10 @@ android {
 
     // Play build drops the adb-only test hook (src/play/AndroidManifest.xml).
     if (playBuild) sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+    // Dev builds get the launcher icon with a DEV badge (src/dev/res).
+    // Build-type resources override main, so the Play build keeps the plain icon.
+    else if (!publicBuild) sourceSets.matching { it.name in listOf("debug", "profile", "release") }
+        .configureEach { res.srcDir("src/dev/res") }
 
     buildTypes {
         release {

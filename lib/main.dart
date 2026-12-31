@@ -7,6 +7,7 @@ import 'package:onyx/onyx.dart';
 import 'app_controller.dart';
 import 'screens/shell.dart';
 import 'sources/live_sms.dart';
+import 'sources/sms_source.dart';
 import 'storage/app_store.dart';
 import 'ui/app_lock.dart';
 
@@ -16,20 +17,25 @@ void main() {
   runApp(OneTrackerApp(controller: controller));
 }
 
-/// A bank SMS arrived while the app was closed: SmsReceiver.kt starts a
-/// short-lived engine here. Args: sender, body, timestamp ms, (density).
+/// A bank SMS or payment notification arrived while the app was closed:
+/// SmsReceiver.kt starts a short-lived engine here. Args: sender, body,
+/// timestamp ms, density, "sms" / "notification", notification id.
 @pragma('vm:entry-point')
 Future<void> smsMain(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   try {
-    await handleBackgroundSms(
-      sender: args[0],
-      body: args[1],
-      at: DateTime.fromMillisecondsSinceEpoch(int.parse(args[2])),
+    await handleBackgroundMessage(
+      SmsSource.incoming(
+        kind: args[4],
+        sender: args[0],
+        body: args[1],
+        at: DateTime.fromMillisecondsSinceEpoch(int.parse(args[2])),
+        notificationId: int.parse(args[5]),
+      ),
     );
   } catch (e, s) {
-    debugPrint('Background SMS failed: $e\n$s');
+    debugPrint('Background payment failed: $e\n$s');
   } finally {
     await const MethodChannel('auto_spend/sms').invokeMethod('done');
   }

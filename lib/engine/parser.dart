@@ -2,7 +2,7 @@ import '../model/transaction.dart';
 import '../money.dart';
 
 /// Bump when parsing changes, so stored payments get re-parsed once.
-const parserVersion = 5;
+const parserVersion = 6;
 
 /// Facts pulled out of one bank SMS or payment-app notification.
 class Parsed {
@@ -47,14 +47,65 @@ final _debit = _re(
 );
 final _credit = _re(r'\b(credited|received|deposited|refund(?:ed)?|reversed|reversal|cr\b)');
 
-/// Mentions money but isn't a completed transaction.
-final _noise = _re(
-  r'\b(otp|one time password|verification code|requested|requesting|request|'
-  r'is due|due on|due date|reminder|will be debited|will be auto|scheduled|'
-  r'autopay (?:set|registered|mandate)|e-?mandate|failed|declined|unsuccessful|'
-  r'offer|cashback of up to|eligible|pre-?approved|loan of|emi of rs|statement|'
-  r'min(?:imum)? amount|total amount due|bill generated)\b',
+/// Never a completed transaction, whatever else the message says.
+final _notDone = _re(
+  r'\b(one time password|verification code|requested|requesting|'
+  r'is due|due on|due date|(?:will|shall|would|to) be (?:auto-?)?(?:debited|deducted|credited|charged|refunded|paid|reversed|auto)|'
+  r'if (?:the |your )?(?:amount|money|account)?\s*(?:is |was |has been |gets? )?(?:debited|deducted)|'
+  r'(?:payment|transaction|txn) (?:is )?(?:pending|processing|in progress)|'
+  r'refund\b.{0,60}\b(?:initiated|in progress|being processed)|'
+  r'scheduled|autopay (?:set|registered)|failed|declined|unsuccessful|'
+  r'min(?:imum)? amount|total amount due|bill generated|statement (?:is|for|has|of|generated))\b',
 );
+
+/// Usually an advert or a reminder. But banks also end real alerts with
+/// "raise a request in the app", and shops are called "The Offer Store", so
+/// these only count when the message doesn't state a completed payment.
+final _maybeNoise = _re(
+  r'\b(otp|request|reminder|autopay mandate|e-?mandate|offer|cashback of up to|eligible|pre-?approved|'
+  r'loan of|emi of rs|statement)\b',
+);
+
+const _money = r'(?:₹|rs\.?|inr)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?';
+
+/// Money has left: "debited", "spent", "Sent Rs.199", "₹60 paid".
+final _doneDebit = _re(
+  '\\b(?:debited|withdrawn|spent|(?:paid|sent) $_money)\\b|$_money\\s+(?:has been |was |is )?(?:paid|sent)\\b',
+);
+
+/// Points and store credit are not money received.
+final _storeCredit = _re(
+  r'\bcredited (?:to|in|into) (?:your |ur )?(?:[a-z]+ ){0,3}(?:wallet|points|coins|supercoins|rewards?|gift card)\b',
+);
+
+/// Someone paid you: "Asha paid you ₹200", "Payment of ₹200 received".
+final _toYou = _re(
+  '\\b(?:paid|sent|transferred) (?:$_money )?(?:to )?you\\b|'
+  '\\bpayment (?:of $_money )?(?:has been |was |is )?received\\b(?!\\s+(?:by|at)\\b)',
+);
+
+/// A shop confirming your payment: "We have received your payment of ₹649".
+final _fromYou = _re('\\breceived your payment\\b|\\bpayment (?:of $_money )?(?:has been |was |is )?received (?:by|at)\\b');
+
+bool _isNoise(String t) {
+  // "Never share your OTP" is a footer, not an OTP.
+  final body = t.replaceAll(_re(r"\b(?:never|do not|don'?t)\s+(?:share|disclose)[^.]*"), ' ');
+  if (_notDone.hasMatch(body)) return true;
+  if (!_maybeNoise.hasMatch(body)) return false;
+  if (_doneDebit.hasMatch(body)) return _re(r'\botp (?:is|for)\b|\bis (?:your |the )?otp\b').hasMatch(body);
+  // Money in needs your account number next to it: loan adverts have none.
+  return !(_credit.hasMatch(body) && _account.hasMatch(body));
+}
+
+Direction? _direction(String t) {
+  if (_fromYou.hasMatch(t)) return Direction.debit;
+  final debitAt = _debit.firstMatch(t)?.start;
+  final creditAt = _credit.firstMatch(t)?.start;
+  if (_toYou.hasMatch(t) && !_re(r'\bdebited\b').hasMatch(t)) return Direction.credit;
+  if (debitAt == null && creditAt == null) return null;
+  // Earliest verb wins: "debited from your a/c … credited to VPA x" is a debit.
+  return creditAt == null || (debitAt != null && debitAt < creditAt) ? Direction.debit : Direction.credit;
+}
 
 final _account = _re(
   r'(?:a/?c|acct|account|card)(?:\s*(?:no\.?|number|ending(?: with)?))?\s*[:.]?\s*(?:[x*•.]+\s*)?(\d{3,6})\b',
@@ -72,8 +123,9 @@ final _upiString = _re(r'\bupi[/-]p2[amp][/-]\d+[/-]([a-z][a-z .]*[a-z])');
 
 final _selfWords = _re(r'\b(self[ -]?transfer|to self|own account|between your accounts|to your own)\b');
 
+// Also a date: "To NETFLIX 05/12/26".
 const _stop =
-    r'(?=\s+(?:on|via|using|from|ref|refno|upi|for|with|avl|bal|was|is|has|successful|thru|through|at|dated|txn|info|-)\b|[.,;!\n(]|$)';
+    r'(?=\s+\d{1,2}[/-](?:\d{1,2}|[a-z]{3})[/-]\d{2,4}|\s+(?:on|via|using|from|ref|refno|upi|for|with|avl|bal|was|is|has|successful|thru|through|at|dated|txn|info|-)\b|[.,;!\n(]|$)';
 
 final _counterpartyDebit = [
   _re('\\b(?:trf|transfer(?:red)?)\\s+to\\s+([A-Za-z][^.,;!\\n(]*?)$_stop'),
@@ -83,7 +135,10 @@ final _counterpartyDebit = [
   _re(r';\s*([A-Z][A-Z .]{2,40}?)\s+credited\b'),
 ];
 
-final _counterpartyCredit = [_re('\\b(?:from|by)\\s+([A-Za-z][^.,;!\\n(]*?)$_stop')];
+final _counterpartyCredit = [
+  _re('(?:^|\\n)\\s*([A-Za-z][^.,;!:\\n(₹]*?)\\s+(?:has )?(?:paid|sent|transferred) (?:$_money )?(?:to )?you\\b'),
+  _re('\\b(?:from|by)\\s+([A-Za-z][^.,;!\\n(]*?)$_stop'),
+];
 
 final _notAName = _re(
   r'^(?:your|you|a/?c|ac|acct|account|card|vpa|upi|the|self|bank|beneficiary|mobile|net ?banking|imps|neft|rtgs|rs|inr|amount|amt)\b',
@@ -118,7 +173,7 @@ const messagingPackages = {
 /// A whole line of a real WhatsApp Pay notification ("You paid ₹250 to Ravi").
 final _whatsappPayLine = _re(
   r'^(?:you paid (?:₹|rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})? to [^\n]+'
-  r'|[^\n]+ sent you (?:₹|rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?'
+  r'|[^\n]+ (?:sent|paid) you (?:₹|rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?'
   r'|payment of (?:₹|rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})? (?:successful|completed))\s*[.!]?$',
 );
 
@@ -134,14 +189,14 @@ bool notificationMayBePayment(String? packageName, String body) {
 /// Parses a bank SMS / payment notification. Null when it isn't a completed
 /// debit or credit.
 Parsed? parseMessage(String text) {
+  // Names end at a line break ("Paid ₹60 to Chai Point / Tap to view");
+  // everything else reads the message as one line.
+  final lines = text.trim().split('\n').map((l) => l.replaceAll(RegExp(r'\s+'), ' ').trim()).join('\n');
   final t = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (_noise.hasMatch(t)) return null;
-
-  final debitAt = _debit.firstMatch(t)?.start;
-  final creditAt = _credit.firstMatch(t)?.start;
-  if (debitAt == null && creditAt == null) return null;
-  // Earliest verb wins: "debited from your a/c … credited to VPA x" is a debit.
-  final direction = creditAt == null || (debitAt != null && debitAt < creditAt) ? Direction.debit : Direction.credit;
+  if (_isNoise(t)) return null;
+  final direction = _direction(t);
+  if (direction == null) return null;
+  if (direction == Direction.credit && _storeCredit.hasMatch(t)) return null;
 
   final amountText = _amount.firstMatch(t)?.group(1) ?? _bareAmount.firstMatch(t)?.group(1);
   final amount = amountText == null ? null : parseMinor(amountText);
@@ -157,17 +212,20 @@ Parsed? parseMessage(String text) {
   return Parsed(
     direction: direction,
     amountMinor: amount,
-    counterparty: _counterparty(t, direction, vpa),
+    counterparty: _counterparty(lines, direction, vpa),
     vpa: vpa,
     account: accounts.firstOrNull,
     otherAccount: accounts.length > 1 ? accounts[1] : null,
     ref: _ref.firstMatch(t)?.group(1),
     kindHint: hint,
     atm: _re(r'\batm\b|cash withdrawal').hasMatch(t),
-    refund: _re(r'\b(refund(?:ed)?|reversed|reversal)\b').hasMatch(t),
+    refund: isRefundText(t),
     selfHint: _selfWords.hasMatch(t),
   );
 }
+
+/// Money coming back from an earlier payment.
+bool isRefundText(String text) => _re(r'\b(refund(?:ed)?|reversed|reversal)\b').hasMatch(text);
 
 String _last4(String digits) => digits.length > 4 ? digits.substring(digits.length - 4) : digits;
 

@@ -44,3 +44,42 @@ String sourceLabel(Txn t) => switch (t.source) {
       Source.manual => 'Added by you',
       Source.sample => 'Sample SMS · ${t.sender ?? ''}',
     };
+
+/// Bank name from an SMS sender id like "VM-HDFCBK" or "JD-SBIINB-S".
+/// Null when the sender isn't a bank we know.
+String? bankOfSender(String? sender) {
+  if (sender == null) return null;
+  final parts = sender.toUpperCase().split('-');
+  final code = parts.length > 1 ? parts[1] : parts[0];
+  for (final (prefix, name) in _bankCodes) {
+    if (code.startsWith(prefix)) return name;
+  }
+  return null;
+}
+
+const _bankCodes = [
+  ('HDFC', 'HDFC'),
+  ('ICICI', 'ICICI'),
+  ('SBI', 'SBI'),
+  ('AXIS', 'Axis'),
+  ('KOTAK', 'Kotak'),
+  ('KMB', 'Kotak'),
+  ('YES', 'Yes Bank'),
+  ('IDFC', 'IDFC First'),
+  ('INDUS', 'IndusInd'),
+  ('PNB', 'PNB'),
+  ('BOB', 'Bank of Baroda'),
+  ('BARODA', 'Bank of Baroda'),
+  ('CANBNK', 'Canara'),
+  ('UNION', 'Union Bank'),
+  ('FEDBNK', 'Federal'),
+  ('AUBANK', 'AU Bank'),
+  ('RBL', 'RBL'),
+  ('SCBANK', 'Standard Chartered'),
+  ('AMEX', 'Amex'),
+  ('ONECRD', 'OneCard'),
+  ('JUPITR', 'Jupiter'),
+  ('FIBANK', 'Fi'),
+  ('PAYTM', 'Paytm Bank'),
+  ('AIRTEL', 'Airtel Bank'),
+];

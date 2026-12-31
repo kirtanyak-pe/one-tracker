@@ -9,7 +9,7 @@ import 'home_screen.dart';
 import 'widgets/split_prompt_card.dart';
 import 'widgets/welcome_sheet.dart';
 import 'insights_screen.dart';
-import 'split_tab.dart';
+import 'transaction_screen.dart';
 import '../app_controller.dart';
 
 /// Space a scrolling tab leaves at the bottom so the floating bar never
@@ -20,7 +20,7 @@ const navClearance = 112.0;
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
-  static const activity = 3;
+  static const activity = 2;
 
   /// Lets a tab jump to another ("See all" → Activity).
   static void switchTo(BuildContext context, int index) =>
@@ -41,6 +41,14 @@ class _AppShellState extends State<AppShell> {
     app.onSplitSuggestion = (payment) {
       if (mounted) showSplitPromptSheet(context, payment);
     };
+    // A new-expense notification was tapped: open that payment.
+    if (!app.loading) {
+      if (app.consumeOpenPayment() case final id?) {
+        AppLock.whenOpen().then((_) {
+          if (mounted) pushScreen(context, TransactionScreen(id: id));
+        });
+      }
+    }
     // First run: the privacy sheet, once loading is done and the app is unlocked.
     if (!app.loading && !app.welcomed && !_welcoming) {
       _welcoming = true;
@@ -71,7 +79,6 @@ class _AppShellState extends State<AppShell> {
   static const _tabs = <OTab>[
     (icon: LucideIcons.house, label: 'Home'),
     (icon: LucideIcons.chartNoAxesColumn, label: 'Insights'),
-    (icon: LucideIcons.split, label: 'Split'),
     (icon: LucideIcons.receiptText, label: 'Activity'),
   ];
 
@@ -82,7 +89,7 @@ class _AppShellState extends State<AppShell> {
       // visible tab (and the one fading out) is laid out and painted.
       Stack(
         children: [
-          for (final (i, tab) in const [HomeTab(), InsightsTab(), SplitTab(), ActivityTab()].indexed)
+          for (final (i, tab) in const [HomeTab(), InsightsTab(), ActivityTab()].indexed)
             Offstage(
               key: ValueKey('tab-$i'),
               offstage: i != _index && i != _leaving,

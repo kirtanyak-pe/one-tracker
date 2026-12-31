@@ -13,7 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * Wakes up for every incoming SMS — even when One Tracker isn't running —
- * so a bank debit can offer the split notification the moment it arrives.
+ * so a new expense is saved and shown the moment it arrives.
  */
 class SmsReceiver : BroadcastReceiver() {
 
@@ -25,66 +25,123 @@ class SmsReceiver : BroadcastReceiver() {
         // Banks send from names ("VM-HDFCBK"), never from phone numbers.
         if (!sender.any { it.isLetter() }) return
         val body = parts.joinToString("") { it.messageBody ?: "" }
-        IncomingSms.handle(context, sender, body, parts[0].timestampMillis, goAsync())
+        IncomingPayments.handle(context, IncomingPayment("sms", sender, body, parts[0].timestampMillis), goAsync())
     }
 }
 
-/** Shared by the real receiver and [TestSmsReceiver]. */
-internal object IncomingSms {
-    private val DEBIT = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|txn|dr)\\b")
+/** One bank SMS or payment-app notification, on its way to Dart. */
+internal class IncomingPayment(
+    /** "sms" or "notification". */
+    val kind: String,
+    /** SMS sender id, or the notifying app's package. */
+    val sender: String,
+    val body: String,
+    val at: Long,
+    /** Notification id; 0 for SMS. */
+    val id: Int = 0,
+)
+
+/**
+ * Hands payments to the app when it's running, otherwise to a short-lived
+ * background engine. One payment often arrives as an SMS and a notification
+ * within a second, so they are handled one after another: two engines saving
+ * at once would lose one.
+ */
+internal object IncomingPayments {
+    private val MOVED = Regex(
+        "(?i)\\b(debited|spent|paid|sent|withdrawn|withdrawal|purchase|payment|txn|transferred|trf|dr|" +
+            "credited|received|deposited|refund(ed)?|reversed|reversal|cr)\\b",
+    )
     private const val TIMEOUT_MS = 25_000L
 
-    fun handle(context: Context, sender: String, body: String, at: Long, pending: BroadcastReceiver.PendingResult) {
-        if (!DEBIT.containsMatchIn(body)) {
+    /** Waiting and running; touched on the main thread only. */
+    private val queue = ArrayDeque<Pair<IncomingPayment, BroadcastReceiver.PendingResult>>()
+    private var busy = false
+
+    fun handle(context: Context, payment: IncomingPayment, pending: BroadcastReceiver.PendingResult) {
+        if (!MOVED.containsMatchIn(payment.body)) {
             pending.finish()
             return
         }
-
-        // App already running: hand it over, it knows if you're looking at it.
-        MainActivity.liveEngine?.let { engine ->
-            Handler(Looper.getMainLooper()).post {
-                MethodChannel(engine.dartExecutor.binaryMessenger, MainActivity.CHANNEL)
-                    .invokeMethod("incoming", mapOf("sender" to sender, "body" to body, "at" to at))
-                pending.finish()
-            }
-            return
-        }
-
-        // Not running: start a short-lived background engine to handle it.
         val app = context.applicationContext
         Handler(Looper.getMainLooper()).post {
-            val loader = FlutterInjector.instance().flutterLoader()
-            loader.startInitialization(app)
-            loader.ensureInitializationComplete(app, null)
-            val engine = FlutterEngine(app)
-            var finished = false
-            fun finish() {
-                if (finished) return
-                finished = true
-                engine.destroy()
-                pending.finish()
-            }
-            MethodChannel(engine.dartExecutor.binaryMessenger, MainActivity.CHANNEL)
-                .setMethodCallHandler { call, result ->
-                    when (call.method) {
-                        // Widget refresh from the background isolate.
-                        "widget" -> {
-                            SpendWidgetProvider.update(app, call.argument<String>("json") ?: "{}")
-                            result.success(null)
-                        }
-                        "done" -> {
-                            result.success(null)
-                            finish()
-                        }
-                        else -> if (!SplitChannel.handle(app, call, result)) result.notImplemented()
-                    }
-                }
-            engine.dartExecutor.executeDartEntrypoint(
-                DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "smsMain"),
-                listOf(sender, body, at.toString(), app.resources.displayMetrics.density.toString()),
-            )
-            Handler(Looper.getMainLooper()).postDelayed({ finish() }, TIMEOUT_MS)
+            queue.addLast(payment to pending)
+            next(app)
         }
+    }
+
+    private fun next(app: Context) {
+        if (busy) return
+        val (payment, pending) = queue.removeFirstOrNull() ?: return
+        busy = true
+        var finished = false
+        val done = {
+            if (!finished) {
+                finished = true
+                pending.finish()
+                busy = false
+                next(app)
+            }
+        }
+
+        // App already running: hand it over, it knows if you're looking at it.
+        val live = MainActivity.liveEngine
+        if (live != null) {
+            MethodChannel(live.dartExecutor.binaryMessenger, MainActivity.CHANNEL).invokeMethod(
+                "incoming",
+                mapOf(
+                    "kind" to payment.kind,
+                    "sender" to payment.sender,
+                    "body" to payment.body,
+                    "at" to payment.at,
+                    "id" to payment.id,
+                ),
+            )
+            done()
+            return
+        }
+        runInBackground(app, payment, done)
+    }
+
+    private fun runInBackground(app: Context, payment: IncomingPayment, done: () -> Unit) {
+        val loader = FlutterInjector.instance().flutterLoader()
+        loader.startInitialization(app)
+        loader.ensureInitializationComplete(app, null)
+        val engine = FlutterEngine(app)
+        var finished = false
+        fun finish() {
+            if (finished) return
+            finished = true
+            engine.destroy()
+            done()
+        }
+        MethodChannel(engine.dartExecutor.binaryMessenger, MainActivity.CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // Widget refresh from the background isolate.
+                    "widget" -> {
+                        SpendWidgetProvider.update(app, call.argument<String>("json") ?: "{}")
+                        result.success(null)
+                    }
+                    "done" -> {
+                        result.success(null)
+                        finish()
+                    }
+                    else -> if (!SplitChannel.handle(app, call, result)) result.notImplemented()
+                }
+            }
+        engine.dartExecutor.executeDartEntrypoint(
+            DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "smsMain"),
+            listOf(
+                payment.sender,
+                payment.body,
+                payment.at.toString(),
+                app.resources.displayMetrics.density.toString(),
+                payment.kind,
+                payment.id.toString(),
+            ),
+        )
+        Handler(Looper.getMainLooper()).postDelayed({ finish() }, TIMEOUT_MS)
     }
 }
 
@@ -98,6 +155,6 @@ class TestSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val sender = intent.getStringExtra("sender") ?: return
         val body = intent.getStringExtra("body") ?: return
-        IncomingSms.handle(context, sender, body, System.currentTimeMillis(), goAsync())
+        IncomingPayments.handle(context, IncomingPayment("sms", sender, body, System.currentTimeMillis()), goAsync())
     }
 }

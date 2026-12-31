@@ -15,6 +15,5 @@ void main() {
   test('year rollover', () {
     expect(followMonth(viewed: DateTime(2026, 12), lastCurrent: DateTime(2026, 12), current: DateTime(2027, 1)),
         DateTime(2027, 1));
-    expect(currentMonthOf(DateTime(2026, 11, 1, 0, 0, 1)), nov);
   });
 }

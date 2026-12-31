@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../money.dart';
 import 'motion.dart';
+
 import 'package:onyx/onyx.dart';
 
 /// Single-series column chart (see dataviz rules): ink bars ≤ 24px with 4px
@@ -91,9 +92,20 @@ class _BarChartState extends State<BarChart> with SingleTickerProviderStateMixin
         children: [
           SizedBox(
             height: 20,
-            child: selected == null
-                ? null
-                : Text(widget.labelFor(selected), style: text.small.copyWith(fontWeight: FontWeight.w700)),
+            child: Row(
+              children: [
+                Expanded(
+                  child: selected == null
+                      ? const SizedBox.shrink()
+                      : Text(widget.labelFor(selected), maxLines: 1, style: text.small.semibold.tint(t.ink)),
+                ),
+                if ((widget.average ?? 0) > 0) ...[
+                  Container(width: 16, height: 1, color: t.inkSoft),
+                  const SizedBox(width: OSpace.xs + OSpace.xxs),
+                  Text('${formatCompact(widget.average!)} a day', style: text.small.tabular),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: OSpace.sm),
           LayoutBuilder(
@@ -118,44 +130,64 @@ class _BarChartState extends State<BarChart> with SingleTickerProviderStateMixin
                       faint: t.lineStrong,
                       axis: t.raised,
                       muted: t.inkSoft,
-                      averageLabel: widget.average == null ? null : 'avg ${formatCompact(widget.average!)}',
-                      labelStyle: text.small.copyWith(fontSize: 11, color: t.inkSoft),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          if (widget.axisLabels.isNotEmpty) ...[
-            const SizedBox(height: OSpace.sm),
-            LayoutBuilder(
-              builder: (context, box) {
-                final slot = box.maxWidth / widget.values.length;
-                return SizedBox(
-                  height: 16,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      for (final MapEntry(:key, :value) in widget.axisLabels.entries)
-                        Positioned(
-                          left: (slot * key + slot / 2 - 24).clamp(0, box.maxWidth - 48),
-                          width: 48,
-                          child: Text(
-                            value,
-                            textAlign: TextAlign.center,
-                            style: text.small.copyWith(fontSize: 11, color: t.inkSoft),
-                          ),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+          if (widget.axisLabels.isNotEmpty) ChartAxis(labels: widget.axisLabels, slots: widget.values.length),
         ],
       ),
     );
   }
+}
+
+/// Sparse labels under a chart of [slots] equal columns.
+class ChartAxis extends StatelessWidget {
+  const ChartAxis({super.key, required this.labels, required this.slots});
+
+  final Map<int, String> labels;
+  final int slots;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: OSpace.sm),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final slot = box.maxWidth / slots;
+        // Wide columns hold their own label; thin ones borrow from their neighbours.
+        final wide = slot >= 40;
+        final width = wide ? slot : 56.0;
+        return SizedBox(
+          height: 20,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              for (final MapEntry(:key, :value) in labels.entries)
+                // Centred under its column; the ends stay inside the chart.
+                Positioned(
+                  left: (slot * key + slot / 2 - width / 2).clamp(0, box.maxWidth - width),
+                  width: width,
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    textAlign: wide
+                        ? TextAlign.center
+                        : slot * key + slot / 2 < 28
+                        ? TextAlign.left
+                        : slot * key + slot / 2 > box.maxWidth - 28
+                        ? TextAlign.right
+                        : TextAlign.center,
+                    style: context.type.small.tabular,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _BarsPainter extends CustomPainter {
@@ -170,8 +202,6 @@ class _BarsPainter extends CustomPainter {
     required this.faint,
     required this.axis,
     required this.muted,
-    required this.averageLabel,
-    required this.labelStyle,
   }) : super(repaint: progress);
 
   final Animation<double> progress;
@@ -180,8 +210,6 @@ class _BarsPainter extends CustomPainter {
   final int? selected;
   final int? average;
   final Color bar, accent, faint, axis, muted;
-  final String? averageLabel;
-  final TextStyle labelStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -228,12 +256,6 @@ class _BarsPainter extends CustomPainter {
           ..color = muted.withValues(alpha: 0.6)
           ..strokeWidth = 1,
       );
-      final tp = TextPainter(
-        text: TextSpan(text: averageLabel, style: labelStyle),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final labelY = (y - tp.height - 2).clamp(0.0, size.height - tp.height);
-      tp.paint(canvas, Offset(size.width - tp.width, labelY));
     }
   }
 

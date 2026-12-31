@@ -123,14 +123,26 @@ void main() {
   });
 
   group('widget periods', () {
-    test('month and today use the counted date', () {
+    test('today is when it was paid; the month is the one it started', () {
       final bill = _debit(DateTime(2026, 10, 28, 9), 5000);
-      final ledger = _ledger([bill.copyWith(countMonth: bill.nextMonth)]);
+      final ledger = _ledger([_debit(DateTime(2026, 10, 5, 9), 700), bill.copyWith(countMonth: bill.nextMonth)]);
       final onTheDay = widgetPeriods(ledger, const Budgets(), now: DateTime(2026, 10, 28, 20));
-      expect(onTheDay['today']!.amountMinor, 0);
-      expect(onTheDay['month']!.amountMinor, 0);
+      expect(onTheDay['today']!.amountMinor, 500000);
+      expect(onTheDay['month']!.amountMinor, 500000);
+      expect(onTheDay['month']!.title, 'Spent in November');
+      expect(onTheDay['month']!.validUntil, DateTime(2026, 12));
       final firstOfNov = widgetPeriods(ledger, const Budgets(), now: DateTime(2026, 11, 1, 20));
       expect(firstOfNov['month']!.amountMinor, 500000);
+      expect(firstOfNov['month']!.title, 'Spent this month');
+      expect(firstOfNov['today']!.amountMinor, 0);
+    });
+
+    test('one payment moved from earlier on leaves the month as it is', () {
+      final early = _debit(DateTime(2026, 10, 12, 9), 5000);
+      final ledger = _ledger([early.copyWith(countMonth: early.nextMonth)]);
+      final p = widgetPeriods(ledger, const Budgets(), now: DateTime(2026, 10, 28, 20));
+      expect(p['month']!.title, 'Spent this month');
+      expect(p['month']!.amountMinor, 0);
     });
   });
 

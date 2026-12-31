@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/widgets.dart';
@@ -11,6 +12,7 @@ import 'engine/ingest.dart';
 import 'engine/parser.dart' show parserVersion;
 import 'engine/insights.dart';
 import 'engine/month_nudge.dart';
+import 'engine/month_start.dart';
 import 'engine/recurring.dart';
 import 'engine/summary.dart';
 import 'engine/widget_data.dart';
@@ -43,7 +45,7 @@ class AppController extends ChangeNotifier {
   final List<RawMessage> Function(DateTime now) samples;
 
   final AppStore _store;
-  late final _notifications = NotificationSource(_onNotification);
+  late final _notifications = NotificationSource(_onLiveMessage);
   late final _lifecycle = AppLifecycleListener(onResume: _onResume);
 
   List<Txn> _txns = [];
@@ -56,17 +58,18 @@ class AppController extends ChangeNotifier {
   Ledger ledger = Ledger.empty;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
-  /// The calendar month as of the last check. The app can stay alive for
-  /// days (live SMS keeps it running), so "now" has to be re-read.
-  DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  /// The month treated as the current one as of the last check: the calendar's,
+  /// or the next once it started early (see month_start.dart). The app can stay
+  /// alive for days (live SMS keeps it running), so "now" has to be re-read.
+  DateTime _currentMonth = DateTime(DateTime.now().year, DateTime.now().month);
 
   /// Moves a screen that was showing the current month on to the new one
-  /// when the month changes. Returns true if anything moved.
-  bool _followCalendar() {
-    final current = currentMonthOf(DateTime.now());
-    if (current == _calendarMonth) return false;
-    _month = followMonth(viewed: _month, lastCurrent: _calendarMonth, current: current);
-    _calendarMonth = current;
+  /// when the month changes, or back when an early start is undone. Returns true if anything moved.
+  bool _followMonth() {
+    final current = activeMonth(_txns, DateTime.now());
+    if (current == _currentMonth) return false;
+    _month = followMonth(viewed: _month, lastCurrent: _currentMonth, current: current);
+    _currentMonth = current;
     return true;
   }
 
@@ -90,6 +93,16 @@ class AppController extends ChangeNotifier {
   }
 
   Set<String> get _splitHandled => {...splitRecords.keys, ...splitSkipped};
+
+  /// Spending today and since Monday, refunds taken off.
+  ({int today, int week}) get spentLately {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+    int since(DateTime from) =>
+        ledger.items.where((e) => !e.txn.at.isBefore(from)).fold(0, (sum, e) => sum + e.spendMinor);
+    return (today: max(0, since(today)), week: max(0, since(monday)));
+  }
 
   /// Last 30 days of payments not yet split or skipped.
   List<Enriched> get splitTodo => splitCandidates(
@@ -126,7 +139,31 @@ class AppController extends ChangeNotifier {
   static const _backfill = Duration(days: 90);
 
   bool get isAndroid => SmsSource.isSupported;
-  bool get isCurrentMonth => _month.year == DateTime.now().year && _month.month == DateTime.now().month;
+  bool get isCurrentMonth => _month == _currentMonth;
+
+  /// The month treated as the current one (next month, once it started early).
+  DateTime get currentMonth => _currentMonth;
+
+  /// The day the month on screen started, when that was before the 1st.
+  DateTime? get startedEarly => earlyStartOf(_txns, _month);
+
+  /// Payments made after [month] started early that still count in the month
+  /// before (they were already saved when it started), newest first.
+  List<Enriched> leftBehind(DateTime month) {
+    final start = earlyStartOf(_txns, month);
+    if (start == null) return const [];
+    return [
+      for (final e in ledger.items)
+        if (e.txn.countMonth == null && e.txn.nextMonth == month && !e.txn.at.isBefore(start)) e,
+    ];
+  }
+
+  /// Every payment counted in the month on screen though paid the month before
+  /// it, in the days since it started early.
+  List<Enriched> get movedIntoMonth => [
+    for (final e in month.items)
+      if (startsNextMonth(e.txn)) e,
+  ];
   List<Enriched> get toReview => month.items.where((e) => e.needsReview).toList();
   bool get hasSampleData => _txns.any((t) => t.source == Source.sample);
 
@@ -143,12 +180,14 @@ class AppController extends ChangeNotifier {
     await _store.migrateSplitwise();
     await _loadSplitState();
     // Bank SMS arriving while we're running come straight here.
-    SmsSource.listenLive(_onLiveSms);
+    SmsSource.listenLive(_onLiveMessage, onOpenPayment: _takeOpenPayment);
     lastScan = await _store.readLastScan();
     welcomed = await _store.readWelcomed();
     notificationsSkipped = await _store.readNotificationsSkipped();
+    expenseAlertsOn = await _store.readExpenseAlerts();
     await _recompute();
     await _applyPendingSplitActions();
+    await _takeOpenPayment();
     await refreshPermissions();
     if (smsGranted) {
       await scanSms();
@@ -164,7 +203,10 @@ class AppController extends ChangeNotifier {
   Future<void> _readStore() async {
     // Drop payments made by the adb test hook (TestSmsReceiver uses this id),
     // and re-parse stored payments once whenever the parser has improved.
-    _txns = (await _store.readTxns()).where((t) => t.vpa != testHookVpa).toList();
+    // Test payments go away on the next start, but stay long enough for a tap
+    // on their notification to open them.
+    final testsUntil = DateTime.now().subtract(const Duration(minutes: 10));
+    _txns = (await _store.readTxns()).where((t) => t.vpa != testHookVpa || t.at.isAfter(testsUntil)).toList();
     if (await _store.readParserVersion() != parserVersion) {
       _txns = _txns.length > _offThreadAbove ? await compute(reparseAll, _txns) : reparseAll(_txns);
       await _store.writeTxns(_txns);
@@ -185,7 +227,7 @@ class AppController extends ChangeNotifier {
   int _generation = 0;
 
   Future<void> _recompute() async {
-    _followCalendar();
+    _followMonth();
     final generation = ++_generation;
     final input = DeriveInput(
       txns: List.of(_txns),
@@ -222,8 +264,7 @@ class AppController extends ChangeNotifier {
   /// Notifies once per month per threshold (80%, 100%).
   Future<void> _checkBudgets() async {
     if (budgets.isEmpty) return;
-    final now = DateTime.now();
-    final current = summarize(ledger, DateTime(now.year, now.month));
+    final current = summarize(ledger, activeMonth(_txns, DateTime.now()));
     final alerts = budgetAlerts(current, budgets, _sentAlerts, money: (m) => formatMoney(m, appCurrency));
     if (alerts.isEmpty) return;
     for (final a in alerts) {
@@ -321,11 +362,11 @@ class AppController extends ChangeNotifier {
           // Small overlap; re-reads are skipped by SMS id.
           : lastScan!.subtract(const Duration(hours: 1));
       final result = ingest(_txns, await SmsSource.read(since: since));
-      _txns = result.txns;
+      _txns = countNewInStartedMonth(result.txns, result.addedIds);
       lastScan = now;
       await _store.writeLastScan(now);
       await _save();
-      if (!full) await _suggestSplit(result.addedIds);
+      if (!full) await _announce(result.addedIds, live: false);
       return result.added;
     } finally {
       scanning = false;
@@ -333,18 +374,13 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// A bank SMS just arrived (via the native receiver).
-  void _onLiveSms(RawMessage message) {
+  /// A bank SMS or payment notification just arrived.
+  void _onLiveMessage(RawMessage message) {
     final result = ingest(_txns, [message]);
-    _txns = result.txns;
-    unawaited(_save().then((_) => _suggestSplit(result.addedIds)));
-  }
-
-  void _onNotification(RawMessage message) {
-    // Saved even when nothing was added: it may have enriched an SMS twin.
-    final result = ingest(_txns, [message]);
-    _txns = result.txns;
-    unawaited(_save().then((_) => _suggestSplit(result.addedIds)));
+    if (!result.changed) return; // most notifications aren't payments
+    // Saved even when nothing was added: it may have enriched its twin.
+    _txns = countNewInStartedMonth(result.txns, result.addedIds);
+    unawaited(_save().then((_) => _announce(result.addedIds, live: true)));
   }
 
   Future<void> loadSamples() async {
@@ -361,8 +397,7 @@ class AppController extends ChangeNotifier {
 
   void shiftMonth(int delta) {
     final next = DateTime(_month.year, _month.month + delta);
-    final now = DateTime.now();
-    if (next.isAfter(DateTime(now.year, now.month))) return;
+    if (next.isAfter(_currentMonth)) return;
     _month = next;
     _recomputeMonth();
     notifyListeners();
@@ -385,6 +420,10 @@ class AppController extends ChangeNotifier {
   /// Counts a payment in the month after the one it was paid in (e.g. a bill
   /// paid on salary day). Only ever one step; [moveBack] undoes it.
   Future<void> moveToNextMonth(String txnId) => moveManyToNextMonth([txnId]);
+
+  /// Whether counting [txn] in the next month would start that month now.
+  bool wouldStartNextMonth(Txn txn) =>
+      inEarlyWindow(txn.at) && txn.nextMonth.isAfter(_currentMonth) && txn.nextMonth.isAfter(DateTime.now());
 
   /// Clears the move: it counts in the month it was paid again.
   Future<void> moveBack(String txnId) => moveManyBack([txnId]);
@@ -504,6 +543,12 @@ class AppController extends ChangeNotifier {
     await _save();
   }
 
+  /// Puts a payment back exactly as it was (undo of an edit or a delete).
+  Future<void> restore(Txn before) async {
+    _txns = [..._txns.where((t) => t.id != before.id), before];
+    await _save();
+  }
+
   Future<void> addManual({
     required int amountMinor,
     required String payee,
@@ -524,6 +569,7 @@ class AppController extends ChangeNotifier {
         reviewed: true,
       ),
     ];
+    _txns = countNewInStartedMonth(_txns, [id]);
     await _save();
   }
 
@@ -648,7 +694,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> _onResume() async {
     await _applyPendingSplitActions();
-    if (_followCalendar()) {
+    await _takeOpenPayment();
+    if (_followMonth()) {
       await _recompute();
       notifyListeners();
       await _pushWidget();
@@ -758,40 +805,61 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Right after new payments: offer to split the freshest one.
-  Future<void> _suggestSplit(List<String> addedIds) async {
+  /// Right after new payments: a notification for each that opens its details
+  /// page. With the app on screen, one worth splitting gets the split sheet
+  /// instead; payments a scan finds while you're here ([live] false) stay quiet.
+  Future<void> _announce(List<String> addedIds, {required bool live}) async {
     if (addedIds.isEmpty) return;
     final ids = addedIds.toSet();
-    final pick = notifyFor(
+    final alerts = expenseAlerts(
       ledger.items.where((e) => ids.contains(e.txn.id)),
       handled: _splitHandled,
       settings: splitSettings,
+      everyExpense: expenseAlertsOn,
       now: DateTime.now(),
     );
-    if (pick == null) return;
     final foreground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    if (foreground && onSplitSuggestion != null) {
-      onSplitSuggestion!(pick);
-    } else {
-      await SplitwiseBridge.showNotification(
-        txnId: pick.txn.id,
-        amountMinor: pick.txn.amountMinor,
-        payee: pick.payee,
-        groupId: splitSettings.groupId,
-      );
+    for (final a in alerts) {
+      if (foreground && a.offerSplit && onSplitSuggestion != null) {
+        onSplitSuggestion!(a.payment);
+      } else if (live || !foreground) {
+        await SplitwiseBridge.showExpense(a.payment, offerSplit: a.offerSplit, groupId: splitSettings.groupId);
+      }
     }
+  }
+
+  /// A notification for every new expense (Settings › Notifications).
+  bool expenseAlertsOn = true;
+
+  Future<void> setExpenseAlerts(bool on) async {
+    expenseAlertsOn = on;
+    notifyListeners();
+    await _store.writeExpenseAlerts(on);
+    if (on && !postNotificationsGranted) await requestPostNotifications();
+  }
+
+  /// The payment whose notification was tapped, until the shell opens it.
+  String? _openPaymentId;
+
+  Future<void> _takeOpenPayment() async {
+    final id = await SplitwiseBridge.takeOpenPayment();
+    if (id == null || find(id) == null) return;
+    _openPaymentId = id;
+    notifyListeners();
+  }
+
+  /// Hands over the tapped payment once, to open its details page.
+  String? consumeOpenPayment() {
+    final id = _openPaymentId;
+    _openPaymentId = null;
+    return id;
   }
 
   /// Posts the split notification for the latest payment, to try it out.
   Future<bool> sendTestSplitNotification() async {
     final e = splitTodo.firstOrNull ?? ledger.items.where((e) => e.countsAsSpend).firstOrNull;
     if (e == null) return false;
-    await SplitwiseBridge.showNotification(
-      txnId: e.txn.id,
-      amountMinor: e.txn.amountMinor,
-      payee: e.payee,
-      groupId: splitSettings.groupId,
-    );
+    await SplitwiseBridge.showExpense(e, offerSplit: true, groupId: splitSettings.groupId);
     return true;
   }
 
@@ -817,9 +885,7 @@ class AppScope extends InheritedNotifier<AppController> {
   static AppController of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
-DateTime currentMonthOf(DateTime now) => DateTime(now.year, now.month);
-
-/// Which month to show after the calendar moved from [lastCurrent] to
+/// Which month to show after the current month moved from [lastCurrent] to
 /// [current]: follow it if the user was on the then-current month, otherwise
 /// keep the past month they chose.
 DateTime followMonth({required DateTime viewed, required DateTime lastCurrent, required DateTime current}) =>

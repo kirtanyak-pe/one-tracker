@@ -8,12 +8,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 /**
- * The "split it?" notification. Tap or Split -> [SplitActionActivity] (records
- * it, opens Splitwise); Skip / Not expense -> [SplitActionReceiver]. Neither
- * goes through the app, so it works while One Tracker is closed.
+ * The new-expense notification. Tap -> the payment's details page in the app.
+ * Split -> [SplitActionActivity] (records it, opens Splitwise); Skip / Not
+ * expense -> [SplitActionReceiver]. The buttons don't go through the app, so
+ * they work while One Tracker is closed.
  */
 object SplitNotifications {
-    const val CHANNEL = "split"
+    const val CHANNEL = "expenses"
+    private const val OLD_CHANNEL = "split"
     const val ACTION_SPLIT = "split"
     const val ACTION_SKIP = "skip"
     const val ACTION_NOT_EXPENSE = "notExpense"
@@ -41,45 +43,62 @@ object SplitNotifications {
 
     fun title(amountMinor: Long, payee: String): String = "${rupees(amountMinor)} · $payee"
 
-    fun show(context: Context, txnId: String, amountMinor: Long, payee: String, groupId: Long?) {
+    /** [text] is the line under the title; [offerSplit] adds Split and Skip. */
+    fun show(
+        context: Context, txnId: String, amountMinor: Long, payee: String, text: String,
+        offerSplit: Boolean, groupId: Long?,
+    ) {
         val manager = NotificationManagerCompat.from(context)
+        manager.deleteNotificationChannel(OLD_CHANNEL)
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_HIGH)
-                .setName("Split suggestions")
-                .setDescription("Offers to split a payment in Splitwise")
+                .setName("New expenses")
+                .setDescription("Each payment as it happens. Tap to edit it")
                 .setShowBadge(false)
                 .build(),
         )
         val id = idFor(txnId)
-        val split = activityIntent(context, ACTION_SPLIT, txnId, amountMinor, payee, groupId, id)
-        val skip = receiverIntent(context, ACTION_SKIP, txnId, id)
-        val notExpense = receiverIntent(context, ACTION_NOT_EXPENSE, txnId, id)
-
-        val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_split)
+        val builder = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_expense)
             .setContentTitle(title(amountMinor, payee))
-            .setContentText("Tap to split it in Splitwise")
-            .setContentIntent(split)
+            .setContentText(text)
+            .setContentIntent(openIntent(context, txnId, id))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            // Amounts stay off the lock screen when the phone hides sensitive content.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setTimeoutAfter(TIMEOUT_MS)
-            .addAction(R.drawable.ic_stat_split, "Split", split)
-            .addAction(R.drawable.ic_stat_split, "Skip", skip)
-            .addAction(R.drawable.ic_stat_split, "Not expense", notExpense)
-            .build()
+        if (offerSplit) {
+            val split = activityIntent(context, ACTION_SPLIT, txnId, amountMinor, payee, groupId, id)
+            builder.addAction(R.drawable.ic_stat_split, "Split", split)
+            builder.addAction(R.drawable.ic_stat_split, "Skip", receiverIntent(context, ACTION_SKIP, txnId, id))
+        }
+        builder.addAction(R.drawable.ic_stat_split, "Not expense", receiverIntent(context, ACTION_NOT_EXPENSE, txnId, id))
         try {
-            manager.notify(id, notification)
+            manager.notify(id, builder.build())
         } catch (e: SecurityException) {
             // Notifications switched off (Android 13+): nothing to show.
         }
+    }
+
+    /** Opens the app on this payment's details page (see MainActivity.takeOpenPayment). */
+    private fun openIntent(context: Context, txnId: String, id: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction("com.autosplit.auto_split.open.$txnId")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_TXN, txnId)
+        return PendingIntent.getActivity(
+            context, requestCode(id, 3), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     fun cancel(context: Context, txnId: String) {
         NotificationManagerCompat.from(context).cancel(idFor(txnId))
     }
 
-    /** Request codes are unique per payment and action (actions get slots 0-2). */
+    /** Request codes are unique per payment and action (actions get slots 0-2, the tap 3). */
     private fun requestCode(id: Int, slot: Int) = (id and 0x1fffffff) * 4 + slot
 
     private fun slotOf(action: String) = when (action) {

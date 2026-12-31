@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../engine/enrich.dart';
 import '../split/pending_actions.dart';
 
 /// Android side of the Splitwise hand-off (SplitwiseLauncher.kt,
@@ -27,24 +28,33 @@ abstract final class SplitwiseBridge {
     }
   }
 
-  /// Posts "₹450 · Swiggy — tap to split it in Splitwise". Works from the
-  /// background SMS engine too.
-  static Future<void> showNotification({
-    required String txnId,
-    required int amountMinor,
-    required String payee,
-    int? groupId,
-  }) async {
+  /// Posts "₹450 · Swiggy / Food. Tap to edit": tapping it opens the
+  /// payment's details page. [offerSplit] adds Split and Skip buttons. Works
+  /// from the background engine too.
+  static Future<void> showExpense(Enriched e, {required bool offerSplit, int? groupId}) async {
     if (!isSupported) return;
     try {
-      await _channel.invokeMethod<void>('showSplitNotification', {
-        'txnId': txnId,
-        'amountMinor': amountMinor,
-        'payee': payee,
+      await _channel.invokeMethod<void>('showExpenseNotification', {
+        'txnId': e.txn.id,
+        'amountMinor': e.txn.amountMinor,
+        'payee': e.payee,
+        'text': '${e.category.label}. Tap to edit',
+        'offerSplit': offerSplit,
         'groupId': ?groupId,
       });
     } on PlatformException catch (e) {
-      debugPrint('Split notification failed: ${e.message}');
+      debugPrint('Expense notification failed: ${e.message}');
+    }
+  }
+
+  /// The payment whose notification was just tapped, once; null otherwise.
+  static Future<String?> takeOpenPayment() async {
+    if (!isSupported) return null;
+    try {
+      return await _channel.invokeMethod<String>('takeOpenPayment');
+    } on PlatformException catch (e) {
+      debugPrint('Reading the tapped payment failed: ${e.message}');
+      return null;
     }
   }
 

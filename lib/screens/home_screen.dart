@@ -17,6 +17,7 @@ import 'settings_screen.dart';
 import 'shell.dart';
 import 'categories_screen.dart';
 import 'widgets/month_nudge_card.dart';
+import 'widgets/early_start.dart';
 import 'widgets/month_switcher.dart';
 import 'widgets/review_card.dart';
 import 'widgets/txn_list.dart';
@@ -34,6 +35,7 @@ class HomeTab extends StatelessWidget {
     final m = app.month;
     final review = app.toReview;
     final needsSetup = app.isAndroid && (!app.smsGranted || (!app.notificationsGranted && !app.notificationsSkipped));
+    final recent = m.items.where((e) => e.countsAsSpend).take(6).toList();
     final upcoming = app.isCurrentMonth ? app.upcoming() : const <Recurring>[];
 
     return OTabPage(
@@ -99,11 +101,12 @@ class HomeTab extends StatelessWidget {
               const SizedBox(height: OSpace.xl),
             ],
             if (needsSetup) ...[_SetupTray(app: app), const SizedBox(height: OSpace.xl)],
-            const OSectionHeader('Recent', top: 0),
-            if (m.items.isEmpty)
+            if (m.byCategory.isNotEmpty) ...[_CategoriesLink(summary: m), const SizedBox(height: OSpace.xxl)],
+            const OSectionHeader('Recent spending', top: 0),
+            if (recent.isEmpty)
               _Empty(app: app)
             else ...[
-              TxnDayList(items: m.items.take(6).toList(), currency: appCurrency),
+              TxnDayList(items: recent, currency: appCurrency, inMonth: true),
               Center(
                 child: OTextButton(
                   label: 'View all activity',
@@ -113,7 +116,6 @@ class HomeTab extends StatelessWidget {
               ),
             ],
             if (upcoming.isNotEmpty) ...[const OSectionHeader('Coming up'), _Upcoming(items: upcoming)],
-            if (m.byCategory.isNotEmpty) ...[const SizedBox(height: OSpace.xxxl), _CategoriesLink(summary: m)],
           ]),
         ),
       ),
@@ -137,6 +139,10 @@ class _Headline extends StatelessWidget {
     final use = app.budgetUse;
     final limit = app.budgets.monthlyMinor;
     final change = _change(app);
+    final lately = app.spentLately;
+    final start = app.startedEarly;
+    // Shown before its 1st, when it started early.
+    final startsAhead = m.month.isAfter(DateTime.now());
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -147,17 +153,33 @@ class _Headline extends StatelessWidget {
       },
       child: Column(
         children: [
-          Text(app.isCurrentMonth ? 'Spent this month' : 'Spent in ${monthName(m.month)}', style: text.small),
+          Text(
+            app.isCurrentMonth
+                ? startsAhead
+                      ? 'Spent in ${monthName(m.month)} so far'
+                      : 'Spent this month'
+                : 'Spent in ${monthName(m.month)}',
+            style: text.small,
+          ),
           const SizedBox(height: OSpace.xs),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: AnimatedMoney(m.spentMinor, round: true, style: text.hero.tabular),
           ),
           if (change != null) ...[const SizedBox(height: OSpace.sm), _ChangeLine(change: change)],
+          if (app.isCurrentMonth && m.spentMinor > 0) ...[
+            const SizedBox(height: OSpace.sm),
+            Text(
+              '${formatMoney(lately.today, appCurrency, round: true)} today, '
+              '${formatMoney(lately.week, appCurrency, round: true)} this week',
+              style: text.small.tabular,
+            ),
+          ],
           const SizedBox(height: OSpace.xl),
           const MonthSwitcher(),
+          if (start != null) EarlyStartLine(start: start),
           if (use != null && limit != null) ...[
-            const SizedBox(height: OSpace.xl),
+            SizedBox(height: start == null ? OSpace.xl : OSpace.sm),
             Semantics(
               label: '${(use * 100).round()} percent of monthly budget used',
               child: AnimatedMeter(
@@ -265,8 +287,9 @@ class _SetupTray extends StatelessWidget {
     final (icon, title, body, action) = !sms
         ? (
             LucideIcons.bellRing,
-            'Catch payments instantly',
-            'Optional. Notification access picks up UPI app payments as they happen.',
+            'Catch small payments too',
+            'From 2027 banks may stop texting you about payments up to ₹500. '
+                'Notification access finds those in your UPI apps.',
             'Allow',
           )
         : app.smsBlocked
@@ -414,7 +437,10 @@ class _CategoriesLink extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text('Where it went', style: text.title3)),
-              Text('${cats.length} categories', style: text.small.copyWith(color: t.inkSoft)),
+              Text(
+                '${cats.length} categor${cats.length == 1 ? 'y' : 'ies'}',
+                style: text.small.copyWith(color: t.inkSoft),
+              ),
               Icon(LucideIcons.chevronRight, size: 20, color: t.inkSoft),
             ],
           ),
@@ -487,7 +513,7 @@ class _Empty extends StatelessWidget {
         children: [
           Icon(LucideIcons.receiptText, size: 36, color: t.inkSoft),
           const SizedBox(height: OSpace.md),
-          Text('No transactions yet', style: text.title3),
+          Text('No spending yet', style: text.title3),
           const SizedBox(height: OSpace.xs),
           Text(
             app.isAndroid

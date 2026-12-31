@@ -1,7 +1,10 @@
+import 'package:intl/intl.dart';
+
 import '../model/automation.dart';
 import '../model/category.dart';
 import '../money.dart';
 import 'enrich.dart';
+import 'month_start.dart';
 
 /// What the home-screen widget shows for one period.
 class WidgetPeriod {
@@ -40,27 +43,31 @@ Map<String, WidgetPeriod> widgetPeriods(Ledger ledger, Budgets budgets, {DateTim
   now ??= DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final week = _startOfWeek(now);
-  final month = DateTime(now.year, now.month);
+  // The month that already started, when a payment was moved ahead to it.
+  final month = activeMonth(ledger.items.map((e) => e.txn), now);
+  final early = month.isAfter(now);
 
-  ({int spent, int count, Category? top}) range(DateTime start, DateTime end) {
+  // Days and weeks go by when it was paid, the month by where it counts.
+  ({int spent, int count, Category? top}) range(DateTime start, DateTime end, {bool counted = false}) {
     var spent = 0, count = 0;
     final byCat = <Category, int>{};
     for (final e in ledger.items) {
-      if (!e.countsAsSpend || e.countAt.isBefore(start) || !e.countAt.isBefore(end)) continue;
-      spent += e.txn.amountMinor;
-      count++;
-      byCat[e.category] = (byCat[e.category] ?? 0) + e.txn.amountMinor;
+      final at = counted ? e.countAt : e.txn.at;
+      if (e.spendMinor == 0 || at.isBefore(start) || !at.isBefore(end)) continue;
+      spent += e.spendMinor;
+      if (e.countsAsSpend) count++;
+      byCat[e.category] = (byCat[e.category] ?? 0) + e.spendMinor;
     }
     final top = byCat.entries.fold<MapEntry<Category, int>?>(
       null,
       (best, e) => best == null || e.value > best.value ? e : best,
     );
-    return (spent: spent, count: count, top: top?.key);
+    return (spent: spent < 0 ? 0 : spent, count: count, top: top?.key);
   }
 
   // Same stretch of the previous period, up to the same point in time.
-  String? versus(DateTime start, DateTime prevStart, int spent, String label) {
-    final prev = range(prevStart, prevStart.add(now!.difference(start))).spent;
+  String? versus(DateTime start, DateTime prevStart, int spent, String label, {bool counted = false}) {
+    final prev = range(prevStart, prevStart.add(now!.difference(start)), counted: counted).spent;
     if (prev < 10000 || spent == 0) return null; // too little to compare
     final pct = ((spent - prev) / prev * 100).round();
     if (pct.abs() < 5) return 'same as $label';
@@ -77,11 +84,13 @@ Map<String, WidgetPeriod> widgetPeriods(Ledger ledger, Budgets budgets, {DateTim
 
   final t = range(today, today.add(const Duration(days: 1)));
   final w = range(week, week.add(const Duration(days: 7)));
-  final monthEnd = DateTime(now.year, now.month + 1);
-  final m = range(month, monthEnd);
+  final monthEnd = DateTime(month.year, month.month + 1);
+  final m = range(month, monthEnd, counted: true);
   final tVs = versus(today, today.subtract(const Duration(days: 1)), t.spent, 'yesterday');
   final wVs = versus(week, week.subtract(const Duration(days: 7)), w.spent, 'last week');
-  final mVs = versus(month, DateTime(now.year, now.month - 1), m.spent, 'last month');
+  final mVs = early
+      ? null
+      : versus(month, DateTime(now.year, now.month - 1), m.spent, 'last month', counted: true);
 
   final limit = budgets.monthlyMinor;
   final String monthCaption;
@@ -109,7 +118,7 @@ Map<String, WidgetPeriod> widgetPeriods(Ledger ledger, Budgets budgets, {DateTim
       validUntil: week.add(const Duration(days: 7)),
     ),
     'month': WidgetPeriod(
-      title: 'Spent this month',
+      title: early ? 'Spent in ${DateFormat('MMMM').format(month)}' : 'Spent this month',
       amountMinor: m.spent,
       caption: monthCaption,
       validUntil: monthEnd,

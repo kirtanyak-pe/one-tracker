@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PLAY_BUILD=true
 version=$(grep '^version:' pubspec.yaml | sed 's/version: //; s/+/-/')
-flags=(--release --obfuscate --split-debug-info=build/play-symbols)
+flags=(--release --dart-define=PLAY_BUILD=true --obfuscate --split-debug-info=build/play-symbols)
 flutter build appbundle "${flags[@]}"
 flutter build apk "${flags[@]}"
 mkdir -p ~/Desktop/APKs

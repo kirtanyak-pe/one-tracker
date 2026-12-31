@@ -54,6 +54,13 @@ class Enriched {
   DateTime get countAt => txn.countMonth ?? txn.at;
 
   bool get countsAsSpend => kind == TxnKind.expense && txn.direction == Direction.debit;
+
+  /// Money back from an earlier expense: it comes off spending, in the same
+  /// category, instead of counting as income.
+  bool get isRefund => kind == TxnKind.expense && txn.direction == Direction.credit;
+
+  /// What this adds to spending: a refund takes away, everything else is 0.
+  int get spendMinor => countsAsSpend ? txn.amountMinor : (isRefund ? -txn.amountMinor : 0);
 }
 
 class Ledger {
@@ -99,7 +106,8 @@ Ledger enrich(
   final pairs = _selfTransferPairs(txns, own, profile.name);
 
   final items = <Enriched>[];
-  for (final t in txns) {
+  // Oldest first, so a refund can look up the payment it belongs to.
+  for (final t in [...txns]..sort((a, b) => a.at.compareTo(b.at))) {
     final raw = t.raw ?? '';
     final rule = rules[payeeKey(t)];
     final haystack = '${t.counterparty ?? ''} ${t.vpa ?? ''} $raw';
@@ -109,9 +117,12 @@ Ledger enrich(
     final kindOfPayee = counterpartyKind(t);
     final atm = _atm.hasMatch(raw);
 
+    final refunded = t.direction == Direction.credit && isRefundText(raw) ? _refundedPayment(t, items) : null;
+
     final category = t.categoryOverride ??
         rule?.category ??
         autoCategoryRule?.category ??
+        refunded?.category ??
         autoCategory(t, atm: atm);
 
     TxnKind kind;
@@ -129,6 +140,12 @@ Ledger enrich(
     } else if (_ccBill.hasMatch(raw) || _ccPayee.hasMatch('${t.counterparty ?? ''} ${t.vpa ?? ''}')) {
       kind = TxnKind.notExpense;
       reason = 'Credit card bill — the card spends are counted already';
+    } else if (refunded != null && refunded.kind.excluded) {
+      kind = refunded.kind;
+      reason = 'Refund of a payment that wasn\'t counted';
+    } else if (t.direction == Direction.credit && isRefundText(raw)) {
+      kind = TxnKind.expense;
+      reason = 'Refund, taken off your spending';
     } else {
       kind = t.direction == Direction.credit ? TxnKind.income : TxnKind.expense;
     }
@@ -174,6 +191,27 @@ Ledger enrich(
 
   items.sort((a, b) => b.txn.at.compareTo(a.txn.at));
   return Ledger(items: items, ownAccounts: own);
+}
+
+/// The payment a refund most likely belongs to: the latest one to the same
+/// payee, or else the same amount from the same account in the last week (a
+/// failed UPI payment coming back names nobody). Null when nothing fits.
+Enriched? _refundedPayment(Txn refund, List<Enriched> earlier) {
+  final key = payeeKey(refund);
+  Enriched? sameAmount;
+  for (final e in earlier.reversed) {
+    final age = refund.at.difference(e.txn.at);
+    if (age > const Duration(days: 90)) break;
+    if (e.txn.direction != Direction.debit || e.txn.amountMinor < refund.amountMinor) continue;
+    if (key.isNotEmpty && payeeKey(e.txn) == key) return e;
+    if (sameAmount == null &&
+        age <= const Duration(days: 7) &&
+        e.txn.amountMinor == refund.amountMinor &&
+        (refund.account == null || e.txn.account == null || refund.account == e.txn.account)) {
+      sameAmount = e;
+    }
+  }
+  return sameAmount;
 }
 
 String? _selfReason(

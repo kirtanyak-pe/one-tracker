@@ -29,18 +29,27 @@ class NotificationSource {
     if (!isSupported || _subscription != null) return;
     _subscription = NotificationListenerService.notificationsStream.listen((event) {
       if (event.hasRemoved || _ownPackages.contains(event.packageName)) return;
-      final now = DateTime.now();
       onMessage(
-        RawMessage(
-          source: Source.notification,
-          sourceId: '${event.packageName}:${event.id}:${now.millisecondsSinceEpoch ~/ 60000}',
-          sender: event.packageName,
+        message(
+          package: event.packageName,
+          id: event.id,
           body: '${event.title}\n${event.content}',
-          at: now,
+          at: event.timestamp > 0 ? event.humanTime : DateTime.now(),
         ),
       );
     });
   }
+
+  /// The same notification gets the same id whether the app heard it live or
+  /// PaymentNotificationReceiver.kt did while it was closed.
+  static RawMessage message({required String package, required int id, required String body, required DateTime at}) =>
+      RawMessage(
+        source: Source.notification,
+        sourceId: '$package:$id:${at.millisecondsSinceEpoch ~/ 60000}',
+        sender: package,
+        body: body,
+        at: at,
+      );
 
   void stop() {
     _subscription?.cancel();

@@ -48,7 +48,8 @@ UPI app notifications ─┘                                                   �
 
 ### Analysis (Insights tab)
 - Spend so far vs the same day last month, and the month-end projection.
-- Day-by-day chart with the daily average; 6-month trend.
+- Running total against last month, day-by-day chart with the daily average,
+  average per weekday, spending by account; 6-month trend, also per category and payee.
 - Biggest category changes vs last month, top payees, repeating payments,
   biggest payments.
 
@@ -56,15 +57,14 @@ UPI app notifications ─┘                                                   �
 Nothing is sent anywhere: One Tracker opens the Splitwise app's *Add expense*
 screen with the amount and payee filled in (a link Splitwise handles itself), and
 you pick who to split with and how, there.
-- **After every payment** (above ₹100, adjustable) a notification offers
-  "₹450 · Swiggy — Tap to split it in Splitwise", with **Split**, **Skip** and
-  **Not expense** buttons. It works while the app is closed. If One Tracker is
-  open, a card shows in-app instead.
+- **Every new expense** gets a notification, also while the app is closed. Tap it
+  to open the payment's details. Payments worth splitting (above ₹100,
+  adjustable) add **Split** and **Skip** buttons. If One Tracker is open, those
+  show an in-app card instead.
 - **Default group** (optional): paste the group's link from Splitwise on the web
   (`secure.splitwise.com/#/groups/<id>`) and new expenses start in it.
-- **Split tab**: payments still to split (Split / Skip; tap a row for details),
-  and what you sent to Splitwise, with undo. The app only knows you opened
-  Splitwise, not whether you saved the expense or which group you picked. Settings → Splitwise has the switches and a test.
+- **To split** (a filter on Activity): payments still to split. The app only knows
+  you opened Splitwise, not whether you saved the expense there.
 - Splitwise isn't installed → its Play Store page opens.
 - The earlier version (floating pop-up card + Splitwise API with equal splits)
   is archived in `archive/splitwise-api/` (not built), with steps to restore it.
@@ -78,7 +78,11 @@ numbers. Add it from Settings → Home screen → Add, or the launcher's widget 
 
 ### Navigation
 Home · Insights · Activity under a floating tab bar. Activity searches every
-month by payee, #tag, category or amount, with Spent / Big / Excluded / Income filters.
+month by payee, #tag, category or amount, grouped by month, with filters (type,
+account, month) and sorting by date or amount.
+
+**A month can start early:** count a payment from the last 10 days of a month in the
+next one (salary on the 28th) and that month starts then; new payments count in it too.
 
 ### Performance on low-end phones
 - Deriving everything (categories, transfers, insights, repeats) runs on a

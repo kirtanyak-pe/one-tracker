@@ -134,6 +134,7 @@ class OTabPage extends StatefulWidget {
     this.scrolledTitle,
     this.swapAfter = 80,
     this.glow = false,
+    this.divider = true,
   });
 
   final String title;
@@ -142,6 +143,9 @@ class OTabPage extends StatefulWidget {
   final Widget? scrolledTitle;
   final double swapAfter;
   final bool glow;
+
+  /// Off when the body pins its own header here and draws the line under it.
+  final bool divider;
 
   @override
   State<OTabPage> createState() => _OTabPageState();
@@ -229,7 +233,7 @@ class _OTabPageState extends State<OTabPage> {
           ),
         ),
         AnimatedOpacity(
-          opacity: _under ? 1 : 0,
+          opacity: _under && widget.divider ? 1 : 0,
           duration: d,
           child: const ODivider(),
         ),

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../app_controller.dart';
 import '../engine/enrich.dart';
+import '../engine/month_start.dart';
 import '../model/transaction.dart';
 import '../money.dart';
 import '../ui/format.dart';
@@ -61,19 +62,27 @@ class TransactionScreen extends StatelessWidget {
     if (ok && context.mounted) await app.removeTag(e.txn, tag);
   }
 
-  Future<void> _delete(BuildContext context, Txn txn) async {
-    final ok = await showOConfirm(
-      context,
-      title: 'Delete transaction?',
-      message: 'It may come back if the SMS is scanned again — mark it "Not expense" to hide it from spending instead.',
-      confirm: 'Delete',
-      destructive: true,
-    );
-    if (ok && context.mounted) {
-      Navigator.pop(context);
-      await AppScope.of(context).delete(txn);
-    }
+  /// Deletes straight away; Undo brings it back as it was.
+  void _delete(BuildContext context, Txn txn) {
+    final app = AppScope.of(context);
+    OToast.show(context, 'Payment deleted', actionLabel: 'Undo', onAction: () => app.restore(txn), duration: _undoTime);
+    Navigator.pop(context);
+    app.delete(txn);
   }
+
+  void _setKind(BuildContext context, Txn txn, TxnKind kind, String label) {
+    final app = AppScope.of(context);
+    app.setKind(txn, kind);
+    OToast.show(
+      context,
+      'Counts as ${label.toLowerCase()}',
+      actionLabel: 'Undo',
+      onAction: () => app.restore(txn),
+      duration: _undoTime,
+    );
+  }
+
+  static const _undoTime = Duration(seconds: 5);
 
   @override
   Widget build(BuildContext context) {
@@ -87,11 +96,20 @@ class TransactionScreen extends StatelessWidget {
     final rule = app.ruleFor(txn);
 
     final kindOptions = credit
-        ? const {TxnKind.income: 'Income', TxnKind.selfTransfer: 'Self transfer', TxnKind.notExpense: 'Ignore'}
+        ? const {
+            TxnKind.income: 'Income',
+            TxnKind.expense: 'Refund',
+            TxnKind.selfTransfer: 'Transfer',
+            TxnKind.notExpense: 'Ignore',
+          }
         : const {TxnKind.expense: 'Expense', TxnKind.selfTransfer: 'Self transfer', TxnKind.notExpense: 'Not expense'};
 
     return OScreen(
-      title: credit ? 'Money in' : 'Payment',
+      title: e.isRefund
+          ? 'Refund'
+          : credit
+          ? 'Money in'
+          : 'Payment',
       trailing: OIconButton(
         icon: LucideIcons.trash2,
         label: 'Delete',
@@ -105,7 +123,7 @@ class TransactionScreen extends StatelessWidget {
           Center(child: PayeeAvatar(e, size: 56, background: t.surface)),
           const SizedBox(height: OSpace.md),
           Text(
-            '${credit ? '+' : ''}${formatMoney(txn.amountMinor, appCurrency)}',
+            formatMoney(txn.amountMinor, appCurrency),
             textAlign: TextAlign.center,
             style: text.display.tabular.copyWith(
               color: e.kind.excluded ? t.inkSoft : null,
@@ -125,26 +143,27 @@ class TransactionScreen extends StatelessWidget {
             textAlign: TextAlign.center,
             style: text.small.copyWith(color: t.inkSoft),
           ),
+          if (e.countsAsSpend || e.isRefund) ...[
+            const OSectionHeader('Category', top: OSpace.xxl),
+            CategoryPills(selected: e.category, onSelected: (c) => app.setCategory(txn, c)),
+          ],
           const OSectionHeader('Counts as', top: OSpace.xxl),
           OSegmented<TxnKind>(
             values: kindOptions.keys.toList(),
             selected: e.kind,
             labelOf: (v) => kindOptions[v]!,
-            onChanged: (kind) => app.setKind(txn, kind),
+            onChanged: (kind) => _setKind(context, txn, kind, kindOptions[kind]!),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(OSpace.xs, OSpace.sm, OSpace.xs, 0),
             child: Text(_kindNote(e), style: text.small.copyWith(color: t.inkSoft)),
           ),
+          if (app.canRename(txn) && !e.isRefund) ...[const SizedBox(height: OSpace.xl), _SameForAll(e: e, rule: rule)],
           if (e.countsAsSpend || txn.countMonth != null) ...[
-            const SizedBox(height: OSpace.xl),
+            const SizedBox(height: OSpace.md),
             _CountMonthRow(txn: txn),
           ],
-          if (e.countsAsSpend) ...[const SizedBox(height: OSpace.xl), _SplitRow(e: e)],
-          if (!credit) ...[
-            const OSectionHeader('Category', top: OSpace.xxl),
-            CategoryPills(selected: e.category, onSelected: (c) => app.setCategory(txn, c)),
-          ],
+          if (e.countsAsSpend) ...[const SizedBox(height: OSpace.md), _SplitRow(e: e)],
           const OSectionHeader('Tags', top: OSpace.xxl),
           Wrap(
             spacing: OSpace.sm,
@@ -164,32 +183,6 @@ class TransactionScreen extends StatelessWidget {
                 style: text.small.copyWith(color: t.inkSoft),
               ),
             ),
-          const SizedBox(height: OSpace.xxl),
-          OCard(
-            padding: const EdgeInsets.fromLTRB(OSpace.lg, OSpace.md, OSpace.lg, OSpace.md),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Same for all ${e.payee}', style: text.title3),
-                      Text(
-                        rule == null || !rule.hasClassification
-                            ? 'Apply this category and type to every payment to them'
-                            : 'On — ${_ruleSummary(rule)}',
-                        style: text.small.copyWith(color: t.inkSoft),
-                      ),
-                    ],
-                  ),
-                ),
-                OToggle(
-                  value: rule?.hasClassification ?? false,
-                  onChanged: (on) => on ? app.rememberFor(e) : app.forgetClassification(rule!.key),
-                ),
-              ],
-            ),
-          ),
           if (txn.raw != null) ...[
             const OSectionHeader('Original message', top: OSpace.xxl),
             OInset(
@@ -200,7 +193,7 @@ class TransactionScreen extends StatelessWidget {
                 children: [
                   Text(sourceLabel(txn), style: text.small.copyWith(fontWeight: FontWeight.w600)),
                   const SizedBox(height: OSpace.xs),
-                  Text(txn.raw!, style: text.small.copyWith(color: t.inkSoft)),
+                  Text(txn.raw!, style: text.body),
                 ],
               ),
             ),
@@ -214,14 +207,66 @@ class TransactionScreen extends StatelessWidget {
     if (e.txn.kindOverride != null) return 'You set this.';
     if (e.reason != null) return 'Auto-detected: ${e.reason}.';
     return switch (e.kind) {
-      TxnKind.expense => 'Counts towards your spending.',
+      TxnKind.expense => e.isRefund ? 'Taken off your spending.' : 'Counts towards your spending.',
       TxnKind.income => 'Counts as money in.',
       _ => 'Not counted as spending.',
     };
   }
+}
 
-  static String _ruleSummary(PayeeRule rule) =>
-      [if (rule.category != null) rule.category!.label, if (rule.kind != null) rule.kind!.label].join(' · ');
+/// Remembers this payment's category and type for every payment to the payee,
+/// past and future. On only while the remembered ones match this payment, so
+/// after changing the category it offers to change the others too.
+class _SameForAll extends StatelessWidget {
+  const _SameForAll({required this.e, required this.rule});
+
+  final Enriched e;
+  final PayeeRule? rule;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final text = context.type;
+    final r = rule != null && rule!.hasClassification ? rule : null;
+    final counted = !e.kind.excluded;
+    final on =
+        r != null &&
+        (r.kind == null ? counted : r.kind == e.kind) &&
+        (!counted || r.category == null || r.category == e.category);
+    final what = counted ? e.category.label : e.kind.label;
+    final others = r == null ? null : [?r.category?.label, ?r.kind?.label].join(', ');
+    final who = '${e.txn.direction == Direction.credit ? 'from' : 'to'} ${e.payee}';
+
+    return OCard(
+      padding: const EdgeInsets.fromLTRB(OSpace.lg, OSpace.md, OSpace.lg, OSpace.md),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Use for all payments', style: text.title3),
+                Text(
+                  on
+                      ? 'Every payment $who is $what'
+                      : others != null
+                      ? 'Others $who are $others'
+                      : 'Make every payment $who $what',
+                  style: text.small,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: OSpace.md),
+          OToggle(
+            value: on,
+            label: 'Use for all ${e.payee}',
+            onChanged: (v) => v ? app.rememberFor(e) : app.forgetClassification(rule!.key),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Tag extends StatelessWidget {
@@ -246,6 +291,26 @@ class _CountMonthRow extends StatelessWidget {
 
   final Txn txn;
 
+  Future<void> _move(BuildContext context) async {
+    final app = AppScope.of(context);
+    final next = monthName(txn.nextMonth);
+    final starts = app.wouldStartNextMonth(txn);
+    await app.moveToNextMonth(txn.id);
+    if (!context.mounted) return;
+    // Payments made since then were saved before the month started.
+    final later = startsNextMonth(txn.copyWith(countMonth: txn.nextMonth))
+        ? [for (final e in app.leftBehind(txn.nextMonth)) e.txn.id]
+        : const <String>[];
+    if (!starts && later.isEmpty) return; // the row itself shows the move
+    OToast.show(
+      context,
+      starts ? '$next has started' : 'Counted in $next',
+      actionLabel: later.isEmpty ? null : 'Move ${later.length} more',
+      onAction: later.isEmpty ? null : () => app.moveManyToNextMonth(later),
+      duration: const Duration(seconds: 6),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -256,7 +321,7 @@ class _CountMonthRow extends StatelessWidget {
     final next = monthName(txn.nextMonth);
 
     return OCard(
-      onTap: moved ? null : () => app.moveToNextMonth(txn.id),
+      onTap: moved ? null : () => _move(context),
       padding: const EdgeInsets.fromLTRB(OSpace.lg, OSpace.md, OSpace.md, OSpace.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -280,7 +345,9 @@ class _CountMonthRow extends StatelessWidget {
                     ),
                     if (!moved)
                       Text(
-                        'Paid on salary day? It belongs to next month.',
+                        app.wouldStartNextMonth(txn)
+                            ? 'Starts $next now. New payments count there too.'
+                            : 'Paid on salary day? It belongs to $next.',
                         style: text.small.copyWith(color: t.inkSoft),
                       ),
                   ],

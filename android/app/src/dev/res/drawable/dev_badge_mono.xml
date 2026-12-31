@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon version of dev_badge: the letters only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M43.5,69.5 V77.5 H46 A3.5,4 0 0 0 46,69.5 Z
+                          M56.5,69.5 H51.5 V77.5 H56.5 M51.5,73.5 H55.5
+                          M58.5,69.5 L61.5,77.5 L64.5,69.5" />
+</vector>

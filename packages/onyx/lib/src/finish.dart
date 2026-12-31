@@ -91,6 +91,57 @@ class OFinishBox extends StatelessWidget {
   }
 }
 
+/// One card behind a whole sliver, for a list too long to build as a single
+/// [OCard]. Its rows stay lazy.
+class OSliverCard extends StatelessWidget {
+  const OSliverCard({super.key, required this.sliver, this.radius = ORadius.lg});
+
+  final Widget sliver;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.onyx;
+    final side = t.finish.hairlines ? BorderSide(color: t.colors.line) : BorderSide.none;
+    return DecoratedSliver(
+      decoration: _FinishDecoration(
+        _FinishPainter(
+          color: t.colors.surface,
+          shape: ORadius.smooth(radius, side: side),
+          look: (t.finish, ODepth.surface, t.isDark),
+          recipe: _Recipe.of(t.finish, ODepth.surface, t.colors.surface, t.isDark, t.colors),
+          pressed: false,
+        ),
+      ),
+      sliver: sliver,
+    );
+  }
+}
+
+/// [_FinishPainter] where Flutter wants a [Decoration].
+class _FinishDecoration extends Decoration {
+  const _FinishDecoration(this.painter);
+
+  final _FinishPainter painter;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _FinishBoxPainter(painter);
+}
+
+class _FinishBoxPainter extends BoxPainter {
+  _FinishBoxPainter(this.painter);
+
+  final _FinishPainter painter;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy);
+    painter.paint(canvas, configuration.size!);
+    canvas.restore();
+  }
+}
+
 /// What a finish adds over a fill.
 class _Recipe {
   const _Recipe({

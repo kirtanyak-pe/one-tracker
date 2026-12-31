@@ -34,3 +34,23 @@ Enriched? notifyFor(
     since: now.subtract(const Duration(minutes: 30)),
   ).firstOrNull;
 }
+
+/// Which of the payments just detected to announce, newest first. With
+/// [everyExpense] that is all fresh spending; without it, only the one worth
+/// splitting. [offerSplit] says whether the notification has a Split button.
+List<({Enriched payment, bool offerSplit})> expenseAlerts(
+  Iterable<Enriched> justAdded, {
+  required Set<String> handled,
+  required SplitSettings settings,
+  required bool everyExpense,
+  required DateTime now,
+}) {
+  final items = justAdded.toList();
+  final split = notifyFor(items, handled: handled, settings: settings, now: now);
+  final since = now.subtract(const Duration(minutes: 30));
+  final fresh = everyExpense
+      ? (items.where((e) => e.countsAsSpend && !e.txn.at.isBefore(since)).toList()
+          ..sort((a, b) => b.txn.at.compareTo(a.txn.at)))
+      : [?split];
+  return [for (final e in fresh) (payment: e, offerSplit: e.txn.id == split?.txn.id)];
+}

@@ -4,6 +4,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../engine/ingest.dart';
 import '../model/transaction.dart';
+import 'notification_source.dart';
 import 'sms_id.dart';
 
 /// Reads bank SMS from the Android inbox. Catches up on anything that
@@ -32,19 +33,37 @@ abstract final class SmsSource {
     if (p.read && !p.receive) await Permission.sms.request();
   }
 
-  /// Bank SMS handed over by the native receiver while the app is running.
-  static void listenLive(void Function(RawMessage message) onMessage) {
+  /// Payments handed over by the native receivers while the app is running,
+  /// and taps on a new-expense notification.
+  static void listenLive(void Function(RawMessage message) onMessage, {required void Function() onOpenPayment}) {
     if (!isSupported) return;
     _channel.setMethodCallHandler((call) async {
+      if (call.method == 'openPayment') return onOpenPayment();
       if (call.method != 'incoming') return;
       final args = Map<String, Object?>.from(call.arguments as Map);
-      onMessage(liveMessage(
-        sender: args['sender']! as String,
-        body: args['body']! as String,
-        at: DateTime.fromMillisecondsSinceEpoch(args['at']! as int),
-      ));
+      onMessage(
+        incoming(
+          kind: args['kind'] as String? ?? 'sms',
+          sender: args['sender']! as String,
+          body: args['body']! as String,
+          at: DateTime.fromMillisecondsSinceEpoch(args['at']! as int),
+          notificationId: args['id'] as int? ?? 0,
+        ),
+      );
     });
   }
+
+  /// A message from the native side: a bank SMS, or a payment app's
+  /// notification ([kind] "notification", [sender] its package).
+  static RawMessage incoming({
+    required String kind,
+    required String sender,
+    required String body,
+    required DateTime at,
+    int notificationId = 0,
+  }) => kind == 'notification'
+      ? NotificationSource.message(package: sender, id: notificationId, body: body, at: at)
+      : liveMessage(sender: sender, body: body, at: at);
 
   static RawMessage liveMessage({required String sender, required String body, required DateTime at}) =>
       RawMessage(source: Source.sms, sourceId: smsContentId(sender, body), sender: sender, body: body, at: at);

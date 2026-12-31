@@ -41,6 +41,16 @@ class SettingsScreen extends StatelessWidget {
                   }}, ${a.finish.name[0].toUpperCase()}${a.finish.name.substring(1)}${app.lite ? ', lite' : ''}',
               onTap: () => pushScreen(context, const AppearancePage()),
             ),
+            if (app.isAndroid)
+              SettingsRow(
+                icon: LucideIcons.bell,
+                title: 'New expense notifications',
+                subtitle: app.expenseAlertsOn && !app.postNotificationsGranted
+                    ? 'Blocked by the phone. Tap to allow'
+                    : 'Tap one to edit the expense',
+                trailing: OToggle(value: app.expenseAlertsOn, onChanged: app.setExpenseAlerts),
+                onTap: () => app.setExpenseAlerts(!app.expenseAlertsOn || !app.postNotificationsGranted),
+              ),
             if (app.isAndroid) const _AppLockRow(),
             if (app.isAndroid)
               SettingsRow(
@@ -58,7 +68,7 @@ class SettingsScreen extends StatelessWidget {
               icon: LucideIcons.split,
               title: 'Splitwise',
               subtitle: [
-                app.splitSettings.notify ? 'Notifies after a payment' : 'Notifications off',
+                app.splitSettings.notify ? 'Offered on new expenses' : 'Not offered',
                 if (app.splitSettings.groupId != null)
                   'group ${app.splitSettings.groupName ?? app.splitSettings.groupId}',
               ].join(', '),

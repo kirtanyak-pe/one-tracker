@@ -12,12 +12,17 @@ object SplitChannel {
         fun payee() = call.argument<String>("payee") ?: ""
         fun group() = call.argument<Number>("groupId")?.toLong()
         when (call.method) {
-            "showSplitNotification" -> {
+            "showExpenseNotification" -> {
                 val txnId = call.argument<String>("txnId")
                 if (txnId == null) {
                     result.error("bad_args", "txnId missing", null)
                 } else {
-                    SplitNotifications.show(context, txnId, amount(), payee(), group())
+                    SplitNotifications.show(
+                        context, txnId, amount(), payee(),
+                        text = call.argument<String>("text") ?: "Tap to edit",
+                        offerSplit = call.argument<Boolean>("offerSplit") ?: false,
+                        groupId = group(),
+                    )
                     result.success(null)
                 }
             }

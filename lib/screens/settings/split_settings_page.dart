@@ -8,6 +8,9 @@ import 'package:onyx/onyx.dart';
 
 import 'settings_page.dart';
 
+/// The test rows are for us, not for people who installed it from Play.
+const _isDevBuild = !bool.fromEnvironment('PLAY_BUILD');
+
 /// Splitwise: when to offer a split, the default group, and a test.
 /// Nothing here goes online: payments are handed to the Splitwise app.
 class SplitSettingsPage extends StatelessWidget {
@@ -36,14 +39,14 @@ class SplitSettingsPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Split notifications', style: text.bodyStrong),
-                        Text('Right after each new payment', style: text.small),
+                        Text('Offer to split', style: text.bodyStrong),
+                        Text('A Split button on new expenses', style: text.small),
                       ],
                     ),
                   ),
                   OToggle(
                     value: s.notify,
-                    label: 'Split notifications',
+                    label: 'Offer to split',
                     onChanged: (v) {
                       app.setSplitSettings(s.copyWith(notify: v));
                       if (v && app.isAndroid && !app.postNotificationsGranted) app.requestPostNotifications();
@@ -96,32 +99,34 @@ class SplitSettingsPage extends StatelessWidget {
             ),
           ],
         ),
-        const OSectionHeader('Try it'),
-        SettingsGroup(
-          children: [
-            SettingsRow(
-              icon: LucideIcons.externalLink,
-              title: 'Open Splitwise with ₹1 · Test',
-              subtitle: 'Checks the hand-off works on this phone',
-              onTap: () async {
-                final ok = await app.tryOpenSplitwise();
-                if (!ok && context.mounted) {
-                  OToast.show(context, app.isAndroid ? 'Splitwise is not installed' : 'Needs Android with Splitwise');
-                }
-              },
-            ),
-            if (app.isAndroid)
+        if (_isDevBuild) ...[
+          const OSectionHeader('Try it'),
+          SettingsGroup(
+            children: [
               SettingsRow(
-                icon: LucideIcons.bell,
-                title: 'Send a test notification',
-                subtitle: 'For your latest payment',
+                icon: LucideIcons.externalLink,
+                title: 'Open Splitwise with ₹1 · Test',
+                subtitle: 'Checks the hand-off works on this phone',
                 onTap: () async {
-                  final ok = await app.sendTestSplitNotification();
-                  if (!ok && context.mounted) OToast.show(context, 'No payment to use yet');
+                  final ok = await app.tryOpenSplitwise();
+                  if (!ok && context.mounted) {
+                    OToast.show(context, app.isAndroid ? 'Splitwise is not installed' : 'Needs Android with Splitwise');
+                  }
                 },
               ),
-          ],
-        ),
+              if (app.isAndroid)
+                SettingsRow(
+                  icon: LucideIcons.bell,
+                  title: 'Send a test notification',
+                  subtitle: 'For your latest payment',
+                  onTap: () async {
+                    final ok = await app.sendTestSplitNotification();
+                    if (!ok && context.mounted) OToast.show(context, 'No payment to use yet');
+                  },
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

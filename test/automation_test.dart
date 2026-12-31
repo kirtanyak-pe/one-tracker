@@ -130,7 +130,7 @@ void main() {
       expect(i.projectedMinor, (180000 / 10 * 31).round());
       final past = buildInsights(ledger, DateTime(2026, 9), now: DateTime(2026, 10, 10));
       expect(past.projectedMinor, isNull);
-      expect(past.dayOfMonth, 30);
+      expect(past.daysElapsed, 30);
     });
 
     test('category movers and top payees', () {

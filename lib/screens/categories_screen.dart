@@ -30,7 +30,7 @@ class CategoriesScreen extends StatelessWidget {
           const SizedBox(height: OSpace.xl),
           AnimatedMoney(m.spentMinor, round: true, textAlign: TextAlign.center, style: text.display.tabular),
           Text(
-            '${m.spendCount} payment${m.spendCount == 1 ? '' : 's'} across ${m.byCategory.length} categories',
+            '${m.spendCount} payment${m.spendCount == 1 ? '' : 's'} across ${m.byCategory.length} categor${m.byCategory.length == 1 ? 'y' : 'ies'}',
             textAlign: TextAlign.center,
             style: text.small.copyWith(color: t.inkSoft),
           ),

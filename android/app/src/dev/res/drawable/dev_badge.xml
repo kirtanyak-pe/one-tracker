@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sideloaded (non-Play) builds only: a dark "DEV" pill under the mark, so
+     the dev install is easy to tell from the Play install on one phone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#E6141414"
+        android:pathData="M45.5,66 H62.5 A7.5,7.5 0 0 1 62.5,81 H45.5 A7.5,7.5 0 0 1 45.5,66 Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M43.5,69.5 V77.5 H46 A3.5,4 0 0 0 46,69.5 Z
+                          M56.5,69.5 H51.5 V77.5 H56.5 M51.5,73.5 H55.5
+                          M58.5,69.5 L61.5,77.5 L64.5,69.5" />
+</vector>

@@ -9,12 +9,30 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val CHANNEL = "auto_spend/sms"
 
-        /** The app's engine while it's running; SmsReceiver hands SMS to it. */
+        /** The app's engine while it's running; IncomingPayments hands messages to it. */
         @Volatile
         var liveEngine: FlutterEngine? = null
     }
 
     private val backup = BackupFiles(this)
+
+    /** The payment whose notification was tapped, until Dart asks for it. */
+    private var openPayment: String? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        // Reopening from Recents repeats the old intent: that isn't a new tap.
+        val fromRecents = intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) {
+            openPayment = intent.getStringExtra(SplitNotifications.EXTRA_TXN)
+        }
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openPayment = intent.getStringExtra(SplitNotifications.EXTRA_TXN) ?: return
+        liveEngine?.let { MethodChannel(it.dartExecutor.binaryMessenger, CHANNEL).invokeMethod("openPayment", null) }
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -85,6 +103,10 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                         result.success(supported)
+                    }
+                    "takeOpenPayment" -> {
+                        result.success(openPayment)
+                        openPayment = null
                     }
                     "appVersion" -> result.success(
                         packageManager.getPackageInfo(packageName, 0).versionName ?: "",

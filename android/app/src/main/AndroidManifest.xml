@@ -7,11 +7,11 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Instant: hear about bank SMS as they arrive, even if the app is closed -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <!-- Budget alerts and "split it?" suggestions -->
+    <!-- New expenses and budget alerts -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:label="One Tracker"
+        android:label="${appLabel}"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:name="${applicationName}"
@@ -64,6 +64,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- UPI / bank app notifications while the app is closed (sent by the listener service below) -->
+        <receiver
+            android:name=".PaymentNotificationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="slayer.notification.listener.service.intent" />
+            </intent-filter>
+        </receiver>
+
         <!-- Home-screen spending widget -->
         <receiver
             android:name=".SpendWidgetProvider"
@@ -76,7 +85,7 @@
                 android:resource="@xml/spend_widget_info" />
         </receiver>
 
-        <!-- Split notification: tap / Split records it and opens Splitwise (no UI) -->
+        <!-- Expense notification: Split records it and opens Splitwise (no UI) -->
         <activity
             android:name=".SplitActionActivity"
             android:exported="false"
@@ -85,7 +94,7 @@
             android:excludeFromRecents="true"
             android:noHistory="true" />
 
-        <!-- Split notification: Skip / Not expense -->
+        <!-- Expense notification: Skip / Not expense -->
         <receiver
             android:name=".SplitActionReceiver"
             android:exported="false" />
